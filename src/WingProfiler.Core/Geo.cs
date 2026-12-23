@@ -15,6 +15,9 @@ public readonly record struct P(double X, double Y)
     public P Left => new(-Y, X);
     public static P Lerp(P a, P b, double t) => new(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t);
 
+    // The generated ToString would follow Unit for ever.
+    public override string ToString() => FormattableString.Invariant($"({X:0.####}, {Y:0.####})");
+
     /// <summary>Rotates counter-clockwise by <paramref name="deg"/> about <paramref name="c"/>.</summary>
     public P Rotate(double deg, P c = default)
     {

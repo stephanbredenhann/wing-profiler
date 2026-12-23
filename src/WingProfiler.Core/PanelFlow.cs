@@ -32,7 +32,8 @@ public sealed class PanelFlow
         _qx = Col(0); _qy = Col(1); _qg = Col(2);
     }
 
-    static void Eliminate(double[,] a)
+    /// <summary>Gauss-Jordan on [A | B]; the solutions replace B.</summary>
+    internal static void Eliminate(double[,] a)
     {
         int n = a.GetLength(0), m = a.GetLength(1);
         for (int k = 0; k < n; k++)
