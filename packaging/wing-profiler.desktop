@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Wing Profiler
+GenericName=Wing design and cutting
+Comment=Design model aircraft wings and export files for CNC machines
+Exec=wing-profiler %f
+Icon=wing-profiler
+Terminal=false
+Categories=Graphics;Engineering;
+MimeType=application/x-wing-profiler;
+Keywords=airfoil;aerofoil;CNC;G-code;laser;hot wire;rib;
+StartupWMClass=wing-profiler

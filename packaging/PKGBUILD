@@ -1,0 +1,26 @@
+# Builds from this checkout: cd packaging && makepkg -si
+pkgname=wing-profiler
+pkgver=1.0.0
+pkgrel=1
+pkgdesc='Design model aircraft wings and export files for CNC machines'
+arch=('x86_64')
+license=('MIT')
+depends=('glibc' 'gcc-libs' 'fontconfig' 'libx11' 'libice' 'libsm' 'zlib')
+makedepends=('dotnet-sdk>=10')
+optdepends=('xfoil: compare the neural polars with XFOIL')
+options=('!strip' '!debug') # stripping would cut the program out of the single-file executable
+
+build() {
+  cd "$startdir/.."
+  dotnet publish src/WingProfiler.App -c Release -r linux-x64 --self-contained -p:PublishSingleFile=true \
+    -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o "$srcdir/out" --nologo
+  cc -shared -fPIC -O2 -s -o "$srcdir/out/libnofpe.so" packaging/nofpe.c
+}
+
+check() { "$srcdir/out/wing-profiler" --self-test; }
+
+package() {
+  cd "$startdir/.."
+  sh packaging/stage.sh "$srcdir/out" "$pkgdir"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
