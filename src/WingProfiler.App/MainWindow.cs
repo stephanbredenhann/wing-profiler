@@ -12,7 +12,7 @@ namespace WingProfiler.App;
 
 public sealed class MainWindow : Window
 {
-    public static readonly string[] Names = ["Airfoil", "Tunnel", "Wing", "Structure", "Cut"];
+    public static readonly string[] Names = ["Airfoil", "Tunnel", "Wing", "Structure", "Simulate", "Cut"];
     readonly IPage[] _pages; readonly ContentControl _body = new(); readonly TextBlock _status = Ui.Text("", "mono dim"); readonly RadioButton[] _tabs; readonly TextBox _name = new() { MinWidth = 150, MaxWidth = 220, BorderThickness = new(0), Background = Brushes.Transparent, TextAlignment = TextAlignment.Right };
     readonly Button _undo, _redo; int _at; bool _closing;
 
@@ -20,23 +20,23 @@ public sealed class MainWindow : Window
     {
         Title = "Wing Profiler"; Width = 1380; Height = 880; MinWidth = 860; MinHeight = 560; Icon = new(AssetLoader.Open(new("avares://wing-profiler/Assets/icon.png")));
         Files.Top = this; Files.Report = s => _status.Text = s;
-        var foil = new AirfoilPage(); _pages = [foil, new TunnelPage(() => foil.Current), new WingPage(), new StructurePage(), new CutPage()];
-        _tabs = Names.Select((n, i) => { var b = new RadioButton { Content = n, GroupName = "nav", Classes = { "nav" }, IsChecked = i == 0 }; b.IsCheckedChanged += (_, _) => { if (b.IsChecked == true) Go(i); }; return b; }).ToArray();
-        _undo = Ui.Button("Undo", Doc.Undo, "ghost", "Ctrl+Z"); _redo = Ui.Button("Redo", Doc.Redo, "ghost", "Ctrl+Shift+Z"); Avalonia.Automation.AutomationProperties.SetName(_name, "Project name");
+        var foil = new AirfoilPage(); _pages = [foil, new TunnelPage(() => foil.Current), new WingPage(), new StructurePage(), new SimPage(), new CutPage()];
+        _tabs = Names.Select((n, i) => { var b = new RadioButton { Content = n, GroupName = "nav", Classes = { "nav" }, IsChecked = i == 0 }; b.IsCheckedChanged += (_, _) => { if (b.IsChecked == true) Go(i); }; ToolTip.SetTip(b, $"{Tips.For("nav/" + n)} Ctrl+{i + 1}"); return b; }).ToArray();
+        _undo = Ui.Button("Undo", Doc.Undo, "ghost", "Take back the last change. Ctrl+Z"); _redo = Ui.Button("Redo", Doc.Redo, "ghost", "Repeat a change you took back. Ctrl+Shift+Z"); Avalonia.Automation.AutomationProperties.SetName(_name, "Project name"); ToolTip.SetTip(_name, "The project's name. It is used in file names and on parts sheets.");
         _name.LostFocus += (_, _) => { if (!string.IsNullOrWhiteSpace(_name.Text)) Doc.Project.Name = _name.Text.Trim(); Doc.Commit(); }; _name.KeyDown += (_, e) => { if (e.Key == Key.Enter) Settle(); };
         var units = Ui.Button(Doc.Settings.Inches ? "inch" : "mm", () => { }, "ghost", "Switch between millimetres and inches"); units.Click += (_, _) => { Doc.Settings.Inches = !Doc.Settings.Inches; Doc.Settings.Save(); units.Content = Doc.Settings.Inches ? "inch" : "mm"; _pages[_at].Rebuild(); };
         var mark = new Image { Source = new Bitmap(AssetLoader.Open(new("avares://wing-profiler/Assets/icon.png"))), Width = 22, Height = 22 };
         var left = Ui.Line(mark, new TextBlock { Text = "Wing Profiler", FontSize = 14, FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center });
-        var right = Ui.Line(_name, units, _undo, _redo, Ui.Button("New", New, "ghost", "Ctrl+N"), Ui.Button("Open", Open, "", "Ctrl+O"), Ui.Button("Save", () => _ = Save(false), "primary", "Ctrl+S")); right.Spacing = 4; right.VerticalAlignment = VerticalAlignment.Center;
+        var right = Ui.Line(_name, units, _undo, _redo, Ui.Button("New", New, "ghost", "Start a new wing from the default trainer. Ctrl+N"), Ui.Button("Open", Open, "", "Open a project, or an airfoil from a .dat, .cor or .dxf file. You can also drop a file on the window. Ctrl+O"), Ui.Button("Save", () => _ = Save(false), "primary", "Save the project. Ctrl+S, or Ctrl+Shift+S to save under a new name.")); right.Spacing = 4; right.VerticalAlignment = VerticalAlignment.Center;
         var nav = Ui.Line(_tabs); nav.Spacing = 0; nav.HorizontalAlignment = HorizontalAlignment.Left; nav.Margin = new(28, 0, 0, 0);
         var top = new Border { Height = 52, Padding = new(20, 0), BorderBrush = Look.Grid, BorderThickness = new(0, 0, 0, 1), Child = new Grid { ColumnDefinitions = new("Auto,*,Auto"), Children = { left, Ui.At(nav, 1), Ui.At(right, 2) } } };
         SizeChanged += (_, e) => { bool tight = e.NewSize.Width < 1100; left.Children[1].IsVisible = !tight; nav.Margin = new(tight ? 8 : 28, 0, 0, 0); _name.MaxWidth = tight ? 140 : 220; _name.MinWidth = tight ? 90 : 150; };
         var foot = new Border { Height = 26, Padding = new(20, 0), BorderBrush = Look.Grid, BorderThickness = new(0, 1, 0, 0), Child = _status }; _status.VerticalAlignment = VerticalAlignment.Center;
         Content = new DockPanel { Children = { top.Dock(Dock.Top), foot.Dock(Dock.Bottom), _body } }; _body.Content = foil.View; foil.Rebuild(); Header();
 
-        Doc.Changed += rebuild => { Header(); if (rebuild) _pages[_at].Rebuild(); else if (_pages[_at] is WingPage w) w.Refresh(); else if (_pages[_at] is StructurePage s) s.Refresh(); else if (_pages[_at] is CutPage c) c.Refresh(); };
+        Doc.Changed += rebuild => { Header(); if (rebuild) _pages[_at].Rebuild(); else if (_pages[_at] is WingPage w) w.Refresh(); else if (_pages[_at] is StructurePage s) s.Refresh(); else if (_pages[_at] is SimPage m) m.Refresh(); else if (_pages[_at] is CutPage c) c.Refresh(); };
         Keys(Key.S, () => _ = Save(false)); Keys(Key.S, () => _ = Save(true), true); Keys(Key.O, Open); Keys(Key.N, New); Keys(Key.Z, Doc.Undo); Keys(Key.Z, Doc.Redo, true); Keys(Key.Y, Doc.Redo);
-        for (int i = 0; i < 5; i++) { int k = i; KeyBindings.Add(new() { Gesture = new(Key.D1 + i, KeyModifiers.Control), Command = new Act(() => Go(k)) }); }
+        for (int i = 0; i < Names.Length; i++) { int k = i; KeyBindings.Add(new() { Gesture = new(Key.D1 + i, KeyModifiers.Control), Command = new Act(() => Go(k)) }); }
         DragDrop.SetAllowDrop(this, true); DragDrop.AddDropHandler(this, (_, e) => { if (e.DataTransfer.TryGetFiles()?.FirstOrDefault()?.Path is { IsFile: true } u) OpenPath(u.LocalPath); });
         Closing += async (_, e) => { Settle(); if (_closing || !Doc.Dirty) return; e.Cancel = true; if (await MayDiscard()) { _closing = true; Close(); } };
         LoadLibrary(foil);

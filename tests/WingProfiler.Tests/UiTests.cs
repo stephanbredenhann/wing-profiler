@@ -49,10 +49,13 @@ public class UiTests
             w.Go(1); await Shot(w, "2-tunnel"); w.GetVisualDescendants().OfType<Slider>().First().Value = 15; await Shot(w, "2b-stalled");
             w.Go(2); await Shot(w, "3-wing"); Click(w, "Structure"); // the page name comes first in the tree, so this leaves the wing page
             await Shot(w, "4-structure"); w.Go(2); w.GetVisualDescendants().OfType<RadioButton>().Last(b => b.Content as string == "Structure").IsChecked = true; await Shot(w, "3b-frame"); Click(w, "Plan"); await Shot(w, "3c-plan");
-            w.Go(4); await Shot(w, "5-cut"); Click(w, "Foam, hot wire"); await Shot(w, "5b-wire"); w.GetVisualDescendants().OfType<Slider>().First().Value = 0.3; await Shot(w, "5c-replay");
+            w.Go(4); await Shot(w, "6-balance"); Doc.Project.Structure.Surfaces.Add(new()); Doc.Commit(true); Doc.Project.Structure.HalfRibs = true; Doc.Commit(true); w.Go(3); await Settle(); for (int i = 0; i < 14; i++) Click(w, "Next rib"); await Shot(w, "4b-half"); w.Go(4); await Settle();
+            var tipped = w.GetVisualDescendants().OfType<Grid>().First(g => g.Classes.Contains("fact")); ToolTip.SetIsOpen(tipped, true); await Shot(w, "6-tip"); ToolTip.SetIsOpen(tipped, false);
+            foreach (var v in new[] { "Strength", "Launch", "Power", "Balance" }) { Click(w, v); await Shot(w, "6-" + v.ToLowerInvariant()); }
+            Doc.Undo(); Doc.Undo(); w.Go(5); await Shot(w, "5-cut"); Click(w, "Foam, hot wire"); await Shot(w, "5b-wire"); w.GetVisualDescendants().OfType<Slider>().First().Value = 0.3; await Shot(w, "5c-replay");
 
             // Half of a full-HD screen, as a tiling window manager hands out.
-            Doc.SetFoil(Doc.Library.First(f => f.Foil.Name.StartsWith("SD7037")).Foil); w.Width = 941; w.Height = 1030; for (int i = 0; i < 5; i++) { w.Go(i); await Shot(w, $"narrow-{i + 1}"); }
+            Doc.SetFoil(Doc.Library.First(f => f.Foil.Name.StartsWith("SD7037")).Foil); w.Width = 941; w.Height = 1030; for (int i = 0; i < 6; i++) { w.Go(i); await Shot(w, $"narrow-{i + 1}"); }
             Assert.All(w.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible), b => Assert.InRange(b.TranslatePoint(new(b.Bounds.Width, 0), w)!.Value.X, 0, 941));
 
             // Typing in a field changes the project; undo and redo walk the change back and forth.
@@ -68,6 +71,33 @@ public class UiTests
             }
             finally { File.Delete(file); }
             return true;
+        }, CancellationToken.None);
+    }
+
+    /// <summary>Everything that can be clicked, typed in or read as a result says what it is for.</summary>
+    [Fact]
+    public async Task Everything_has_a_tooltip()
+    {
+        using var session = HeadlessUnitTestSession.StartNew(typeof(Entry));
+        await session.Dispatch(async () =>
+        {
+            Doc.Settings = new(); Doc.Replace(Project.New(), null); var s = Doc.Project.Structure; s.Surfaces.Add(new()); s.HalfRibs = s.Gauges = true; s.Spars.Add(new() { Kind = SparKind.Tube, Width = 8, Root = 60, Tip = 60 }); s.Spars.Add(new() { Kind = SparKind.SlottedWeb, Width = 2, Root = 50, Tip = 50 }); Doc.Commit();
+            var w = new MainWindow(); w.Show(); await Settle(); var bare = new SortedSet<string>(); int seen = 0;
+            void Look(string where)
+            {
+                foreach (var c in w.GetVisualDescendants().OfType<Control>().Where(c => c.TemplatedParent == null && c.IsEffectivelyVisible && (c is Button or RadioButton or CheckBox or ComboBox or TextBox or Slider or App.Controls.Chart or App.Controls.Drawing or App.Controls.View3D || c.Classes.Contains("fact"))))
+                {
+                    seen++; if (c.GetSelfAndVisualAncestors().OfType<Control>().Any(a => ToolTip.GetTip(a) is string { Length: > 5 })) continue;
+                    bare.Add($"{where}: {c.GetType().Name} {(c as ContentControl)?.Content ?? Avalonia.Automation.AutomationProperties.GetName(c) ?? (c as App.Controls.Chart)?.Title} {string.Join(" / ", c.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).Take(1))}");
+                }
+            }
+            for (int page = 0; page < MainWindow.Names.Length; page++)
+            {
+                w.Go(page); await Settle(); Look(MainWindow.Names[page]); var views = w.GetVisualDescendants().OfType<RadioButton>().Where(b => b.Classes.Contains("seg")).Select(b => b.Content as string).ToList();
+                foreach (var v in views) { w.GetVisualDescendants().OfType<RadioButton>().First(b => b.Classes.Contains("seg") && b.Content as string == v).IsChecked = true; await Settle(); Look($"{MainWindow.Names[page]}, {v}"); }
+                if (page == 5) { Doc.Project.Router.Kind = CutterKind.Router; Doc.Commit(true); w.GetVisualDescendants().OfType<RadioButton>().First(b => b.Classes.Contains("seg")).IsChecked = true; await Settle(); Look("Cut, router"); }
+            }
+            Assert.True(seen > 300, $"only {seen} looked at"); Assert.True(bare.Count == 0, string.Join("\n", bare)); Doc.Replace(Project.New(), null); w.Close(); return true;
         }, CancellationToken.None);
     }
 

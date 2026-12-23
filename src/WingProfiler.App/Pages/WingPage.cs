@@ -14,7 +14,7 @@ public sealed class WingPage : IPage
 
     public WingPage()
     {
-        _plan.Extent = () => { if (Doc.Project.Problems().Count > 0) return default; var b = Geo.Bounds(Doc.Project.Plan().Outer); return new(b.X0 - b.W * 0.02, b.Y0 - 20, b.X1, b.Y1 + 10); }; _plan.Paint = PaintPlan;
+        _plan.Extent = () => { if (Doc.Project.Problems().Count > 0) return default; var b = Geo.Bounds(Doc.Project.Plan().Outer); return new(b.X0 - b.W * 0.02, b.Y0 - 20, b.X1, b.Y1 + 10); }; _plan.Paint = PaintPlan; Ui.TitleTip(_plan, "The half wing from above. The wheel zooms, dragging pans, a double click fits."); Ui.TitleTip(_3d, "Drag to turn, the wheel zooms, a double click resets the view.");
         var seg = Ui.Segments("wing-view", 0, i => { _mode = i; Show(); }, "Skin", "Structure", "Plan");
         var centre = new Grid { RowDefinitions = [new(GridLength.Auto), new(6, GridUnitType.Star), new(12, GridUnitType.Pixel), new(5, GridUnitType.Star)], Children = { seg, Ui.At(Ui.Sheet(_view), 0, 1), Ui.At(Ui.Sheet(new Grid { ColumnDefinitions = new("*,*"), Children = { _span, Ui.At(_sink, 1) } }), 0, 3) } };
         View = Ui.Page(Ui.Scroll(_left), centre, Ui.Scroll(_right));

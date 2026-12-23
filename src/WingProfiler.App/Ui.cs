@@ -86,7 +86,7 @@ public static class Ui
     {
         var b = new Button { Content = s };
         foreach (var c in cls.Split(' ', StringSplitOptions.RemoveEmptyEntries)) b.Classes.Add(c);
-        b.Click += (_, _) => click(); if (tip != null) ToolTip.SetTip(b, tip);
+        b.Click += (_, _) => click(); ToolTip.SetTip(b, tip ?? Tips.For(s)); ToolTip.SetShowOnDisabled(b, true);
         return b;
     }
 
@@ -103,7 +103,7 @@ public static class Ui
     {
         var l = Text(label, "label", TextWrapping.Wrap); l.Margin = new(0, 0, 8, 0);
         var g = new Grid { ColumnDefinitions = new("*,136"), MinHeight = 30, Children = { l, At(c, 1) } };
-        if (tip != null) ToolTip.SetTip(g, tip);
+        ToolTip.SetTip(g, tip ?? Tips.For(label));
         g.Background = Brushes.Transparent; // so the tooltip also shows between the label and the field
         return g;
     }
@@ -120,7 +120,7 @@ public static class Ui
     {
         var c = new CheckBox { Content = label, IsChecked = get() };
         c.IsCheckedChanged += (_, _) => { set(c.IsChecked == true); Doc.Commit(rebuild); };
-        if (tip != null) ToolTip.SetTip(c, tip);
+        ToolTip.SetTip(c, tip ?? Tips.For(label));
         return c;
     }
 
@@ -130,7 +130,7 @@ public static class Ui
         Avalonia.Automation.AutomationProperties.SetName(b, label);
         b.LostFocus += (_, _) => { if (b.Text != get()) { set(b.Text ?? ""); Doc.Commit(); } };
         if (!multiline) { b.KeyDown += (_, e) => { if (e.Key == Key.Enter && b.Text != get()) { set(b.Text ?? ""); Doc.Commit(); } }; return Row(label, b, tip); }
-        b.MinHeight = 52; if (tip != null) ToolTip.SetTip(b, tip);
+        b.MinHeight = 52; ToolTip.SetTip(b, tip ?? Tips.For(label));
         return new StackPanel { Spacing = 4, Margin = new(0, 4, 0, 0), Children = { Text(label, "label"), b } };
     }
 
@@ -176,7 +176,7 @@ public static class Ui
     public static StackPanel Segments(string group, int selected, Action<int> pick, params string[] names) => Line(names.Select((n, i) =>
     {
         var b = new RadioButton { Content = n, GroupName = group, IsChecked = i == selected, Classes = { "seg" } };
-        b.IsCheckedChanged += (_, _) => { if (b.IsChecked == true) pick(i); };
+        b.IsCheckedChanged += (_, _) => { if (b.IsChecked == true) pick(i); }; ToolTip.SetTip(b, Tips.For($"{group}/{n}"));
         return (Control)b;
     })).Tight();
     static StackPanel Tight(this StackPanel s) { s.Spacing = 0; return s; }
@@ -185,8 +185,12 @@ public static class Ui
     public static Control Facts(params IEnumerable<(string Label, string Value)> rows) => Stack(rows.Select(r =>
     {
         var v = Text(r.Value, "mono"); v.HorizontalAlignment = HorizontalAlignment.Right; v.VerticalAlignment = VerticalAlignment.Center;
-        return (Control)new Grid { ColumnDefinitions = new("*,Auto"), MinHeight = 22, Children = { Text(r.Label, "label"), At(v, 1) } };
+        var g = new Grid { ColumnDefinitions = new("*,Auto"), MinHeight = 22, Background = Brushes.Transparent, Classes = { "fact" }, Children = { Text(r.Label, "label"), At(v, 1) } }; ToolTip.SetTip(g, Tips.For(r.Label));
+        return (Control)g;
     }));
+
+    /// <summary>Shows a tip only over the title strip of a chart or drawing, so it never covers the picture.</summary>
+    public static void TitleTip(Control c, string tip) { ToolTip.SetTip(c, tip); ToolTip.SetServiceEnabled(c, false); c.PointerMoved += (_, e) => ToolTip.SetServiceEnabled(c, e.GetPosition(c).Y < 30); }
 
     public static string Len(double mm, int digits = 1) => Doc.Settings.Inches ? $"{mm / 25.4:0.##} in" : $"{Math.Round(mm, digits).ToString("0.##", CultureInfo.InvariantCulture)} mm";
     public static string Re(double re) => re >= 1e6 ? $"{re / 1e6:0.00} M" : $"{re / 1000:0} k";

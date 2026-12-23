@@ -13,7 +13,9 @@ public sealed record Series(string Name, IReadOnlyList<P> Points, IBrush Brush, 
 /// <summary>Line chart with nice ticks and a hover read-out. The same colour always means the same airfoil.</summary>
 public sealed class Chart : Control
 {
-    public string Title = "", XName = "", YName = "", XFormat = "0.##", YFormat = "0.###";
+    public string XName = "", YName = "", XFormat = "0.##", YFormat = "0.###";
+    string _title = "";
+    public string Title { get => _title; set { _title = value; if (Tips.For(value) is { } t) Ui.TitleTip(this, t); } }
     public (double Lo, double Hi)? XRange, YRange;
     /// <summary>Hover picks the nearest point instead of the nearest x. For curves that double back.</summary>
     public bool NearestPoint;

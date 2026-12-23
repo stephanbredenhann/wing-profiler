@@ -52,6 +52,7 @@ public sealed class AirfoilPage : IPage
             ColumnDefinitions = new("76,*"), Height = 34, Children = { new Thumb(i.Foil) { Width = 68, Height = 20, HorizontalAlignment = HorizontalAlignment.Left },
                 Ui.At(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { new TextBlock { Text = i.Foil.Name, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis }, Ui.Text(i.Info, "mono dim") } }, 1) }
         });
+        ToolTip.SetTip(_find, "Type part of a name, or a NACA code such as 2412 to draw one."); Ui.TitleTip(_shape, "Drag the outline to reshape it. The wheel zooms, dragging empty space pans, a double click fits.");
         _list.SelectionChanged += (_, _) => { if (_list.SelectedItem is LibraryItem i) Doc.SetFoil(i.Foil); };
         _find.TextChanged += (_, _) => Filter();
         _shape.Extent = () => new(0, -0.14, 1, 0.16); _shape.Paint = PaintShape;
@@ -88,7 +89,7 @@ public sealed class AirfoilPage : IPage
         if (_mode == 0)
         {
             var range = new Grid { ColumnDefinitions = new("Auto,*,Auto,*,Auto"), Children = { Ui.Text("Thickness", "label"), Ui.At(Box(() => _thin, v => _thin = v), 1), Ui.At(new TextBlock { Text = "to", Margin = new(6, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = Look.Ash }, 2), Ui.At(Box(() => _thick, v => _thick = v), 3), Ui.At(new TextBlock { Text = "%", Margin = new(6, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = Look.Ash }, 4) } };
-            NumberBox Box(Func<double> g, Action<double> s) => new(g, v => { s(v); Filter(); }, Unit.Fraction, 0, 1, 1) { Margin = new(8, 0, 0, 0) };
+            NumberBox Box(Func<double> g, Action<double> s) => new(g, v => { s(v); Filter(); }, Unit.Fraction, 0, 1, 1) { Margin = new(8, 0, 0, 0), [ToolTip.TipProperty] = "Lists only sections in this range of thickness, as percent of chord." };
             _left.Content = Frame(Ui.Stack([seg, _find, range, _count]), _list);
             Filter();
         }

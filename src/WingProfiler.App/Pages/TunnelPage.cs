@@ -25,9 +25,9 @@ public sealed class TunnelPage : IPage
 
     public TunnelPage(Func<Airfoil> foil)
     {
-        _foil = foil; _view.Extent = () => new(-0.45, -0.42, 1.45, 0.42); _view.Paint = Paint;
+        _foil = foil; _view.Extent = () => new(-0.45, -0.42, 1.45, 0.42); _view.Paint = Paint; Ui.TitleTip(_view, "The section in level wind. The wheel zooms, dragging pans, a double click fits.");
         _alphaSlider = new Slider { Minimum = -10, Maximum = 18, Value = _alpha, TickFrequency = 1, SmallChange = 0.5 };
-        Avalonia.Automation.AutomationProperties.SetName(_alphaSlider, "Angle of attack");
+        Avalonia.Automation.AutomationProperties.SetName(_alphaSlider, "Angle of attack"); ToolTip.SetTip(_alphaSlider, "Tilt of the section to the wind. Raise it until the flow separates to see the stall.");
         _alphaSlider.PropertyChanged += (_, e) => { if (e.Property == Avalonia.Controls.Primitives.RangeBase.ValueProperty) { _alpha = Math.Round(_alphaSlider.Value * 4) / 4; Update(); } };
         View = Ui.Page(null, Ui.Sheet(_view), Ui.Scroll(_right));
         View.AttachedToVisualTree += (_, _) => { _visible = true; Tick(); }; View.DetachedFromVisualTree += (_, _) => _visible = false;
@@ -49,7 +49,7 @@ public sealed class TunnelPage : IPage
             Ui.Group("Show", Toggle("Smoke", _smoke, v => _smoke = v), Toggle("Moving", _play, v => _play = v), Toggle("Pressure", _pressure, v => _pressure = v), Toggle("Boundary layer", _layer, v => _layer = v), Toggle("Forces", _forces, v => _forces = v)),
             _facts.Free(), Ui.Note("Smoke is ideal flow at the predicted lift. Forces, transition and separation come from the neural model. The wake behind a separation point is an estimate, not a CFD result.") } };
         Update();
-        Control Toggle(string s, bool on, Action<bool> set) { var c = new CheckBox { Content = s, IsChecked = on }; c.IsCheckedChanged += (_, _) => { set(c.IsChecked == true); _view.InvalidateVisual(); }; return c; }
+        Control Toggle(string s, bool on, Action<bool> set) { var c = new CheckBox { Content = s, IsChecked = on }; ToolTip.SetTip(c, Tips.For("tunnel/" + s)); c.IsCheckedChanged += (_, _) => { set(c.IsChecked == true); _view.InvalidateVisual(); }; return c; }
     }
     readonly TextBlock _angle = Ui.Text("", "mono");
 
