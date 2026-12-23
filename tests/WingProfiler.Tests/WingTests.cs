@@ -3,6 +3,20 @@ using WingProfiler.Core;
 public class WingTests
 {
     [Fact]
+    public void Half_typed_and_damaged_projects_do_not_crash()
+    {
+        var p = Project.New(); p.Sections[2].Y = p.Sections[1].Y; Assert.NotEmpty(p.Problems()); Assert.True(double.IsFinite(p.At(p.HalfSpan).Chord));
+        foreach (var json in new[] { "{\"Sections\":null}", "{\"Sections\":[{\"Airfoil\":null},{}]}", "{\"Airfoils\":null}", "{}" }) Assert.Throws<FormatException>(() => Project.FromJson(json));
+    }
+
+    [Fact] // the outline used to be turned back level once a flap tilted it by more than 3 degrees
+    public void Large_flap_keeps_its_angle_and_survives_saving()
+    {
+        var a = Airfoil.Naca("2412")!; double Cl(double flap) => NeuralFoil.Accurate.Analyze(a.WithFlap(0.75, flap).Kulfan, 0, 3e5).CL; Assert.InRange(Cl(12) - Cl(11), 0, 0.12);
+        var p = Project.New(); var f = a.WithFlap(0.75, 20).Rename("flapped"); var back = p.Foil(p.Use(f)); Assert.All(f.Points.Zip(back.Points), q => Assert.True((q.First - q.Second).Length < 1e-5));
+    }
+
+    [Fact]
     public void Planform_numbers_match_hand_calculation()
     {
         var p = Project.New();

@@ -100,7 +100,7 @@ public sealed class CutPage : IPage
         _right.Content = new StackPanel { Spacing = 12, Children = {
             Checks(j.Job.Check, big.Concat(_warnings), "Ready to cut"),
             Ui.Group("This sheet", Ui.Facts(("Parts", $"{j.Parts.Count}"), ("Wood", Ui.Len(j.Thickness, 2)), ("Sheet used", $"{used:0%}"), ("Cutting time, about", Time(j.Job.Minutes)))),
-            Ui.Group("Cut file", Ui.Wrap(Save("Save G-code", j.Job.Check.Ok, () => Files.Save($"{name}{part}.nc", "G-code", "nc", j.Job.GCode), "primary"), Save("Save all sheets", all && _sheets.Count > 1, () => Files.Save($"{name} sheet 1.nc", "G-code", "nc", path => { for (int i = 0; i < _sheets.Count; i++) File.WriteAllText(Path.Combine(Path.GetDirectoryName(path)!, $"{Path.GetFileNameWithoutExtension(path).Replace(" sheet 1", "")} sheet {i + 1}.nc"), _sheets[i].Job.GCode); }))),
+            Ui.Group("Cut file", Ui.Wrap(Save("Save G-code", j.Job.Check.Ok, () => Files.Save($"{name}{part}.nc", "G-code", "nc", j.Job.GCode), "primary"), Save("Save all sheets", all && _sheets.Count > 1, () => Files.SaveSet(name, "G-code", "nc", _sheets.Select((s, i) => ($"sheet {i + 1}", s.Job.GCode)).ToList()))),
                 Ui.Note("For LightBurn and other CAM programs, save a drawing. It holds true part sizes, so set the kerf there.")),
             Ui.Group("Drawings", Ui.Wrap(Ui.Button("DXF", () => Files.Save($"{name}{part}.dxf", "DXF", "dxf", f => Export.Dxf(f, j.Parts))), Ui.Button("SVG", () => Files.Save($"{name}{part}.svg", "SVG", "svg", Export.Svg(j.Parts, m.SheetW, m.SheetH))), Ui.Button("HPGL", () => Files.Save($"{name}{part}.plt", "HPGL", "plt", Export.Hpgl(j.Parts))))),
             Printing() } };
@@ -108,10 +108,10 @@ public sealed class CutPage : IPage
 
     Control Printing()
     {
-        var p = Doc.Project; var plan = p.Problems().Count == 0 ? p.Plan() : null; List<Placed> One(Part q) { var b = q.Bounds; return [new(q, 0, new(5 - b.X0, 5 - b.Y0), false)]; }
+        var p = Doc.Project; if (p.Problems() is { Count: > 0 } bad) return Ui.Group("Print and 3D", Ui.Text(bad[0], "bad", TextWrapping.Wrap)); var plan = p.Plan(); List<Placed> One(Part q) { var b = q.Bounds; return [new(q, 0, new(5 - b.X0, 5 - b.Y0), false)]; }
         List<Placed> Column(IEnumerable<Part> q) { double y = 5; var r = new List<Placed>(); foreach (var t in q) { var b = t.Bounds; r.Add(new(t, 0, new(5 - b.X0, y - b.Y0), false)); y += b.H + 6; } return r; }
         return Ui.Group("Print and 3D", Ui.Note("Pages are full size with join marks and a 100 mm check line."), Ui.Wrap(
-            Ui.Button("Ribs, PDF", () => Files.Save(p.Name + " ribs.pdf", "PDF", "pdf", f => Pdf.Tiled(f, Column(PartMaker.Build(Doc.Snapshot()).Parts), p.Name + " ribs", Doc.Settings.Inches))), Ui.Button("Plan, PDF", () => { if (plan != null) Files.Save(p.Name + " plan.pdf", "PDF", "pdf", f => Pdf.Tiled(f, One(plan), p.Name + " plan", Doc.Settings.Inches)); }), Ui.Button("Plan, DXF", () => { if (plan != null) Files.Save(p.Name + " plan.dxf", "DXF", "dxf", f => Export.Dxf(f, One(plan))); }),
+            Ui.Button("Ribs, PDF", () => Files.Save(p.Name + " ribs.pdf", "PDF", "pdf", f => Pdf.Tiled(f, Column(PartMaker.Build(Doc.Snapshot()).Parts), p.Name + " ribs", Doc.Settings.Inches))), Ui.Button("Plan, PDF", () => { Files.Save(p.Name + " plan.pdf", "PDF", "pdf", f => Pdf.Tiled(f, One(plan), p.Name + " plan", Doc.Settings.Inches)); }), Ui.Button("Plan, DXF", () => { Files.Save(p.Name + " plan.dxf", "DXF", "dxf", f => Export.Dxf(f, One(plan))); }),
             Ui.Button("Solid wing, STL", () => Files.Save(p.Name + ".stl", "STL", "stl", f => File.WriteAllBytes(f, Export.Stl(Doc.Snapshot(), true)))), Ui.Button("Half wing, STL", () => Files.Save(p.Name + " half.stl", "STL", "stl", f => File.WriteAllBytes(f, Export.Stl(Doc.Snapshot(), false))))));
     }
 
@@ -131,7 +131,7 @@ public sealed class CutPage : IPage
     {
         var p = Doc.Snapshot(); var jobs = Enumerable.Range(0, p.Sections.Count - 1).SelectMany(i => new[] { false, true }.Select(m => (Name: $"panel {i + 1}{(m ? " mirrored" : "")}", Job: HotWireCam.Generate(p, i, m)))).ToList();
         if (jobs.FirstOrDefault(j => !j.Job.Check.Ok) is { Job: not null } bad) { Files.Report($"Nothing saved. {bad.Name}: {bad.Job.Check.Errors[0]}"); return; }
-        Files.Save($"{p.Name} panel 1.nc", "G-code", "nc", path => { foreach (var (n, j) in jobs) File.WriteAllText(Path.Combine(Path.GetDirectoryName(path)!, $"{Path.GetFileNameWithoutExtension(path).Replace(" panel 1", "")} {n}.nc"), j.GCode); });
+        Files.SaveSet(p.Name, "G-code", "nc", jobs.Select(j => (j.Name, j.Job.GCode)).ToList());
     }
 
     static readonly IPen Rapid = Look.Pen(Look.Mist, 0.8, new DashStyle([3, 3], 0));

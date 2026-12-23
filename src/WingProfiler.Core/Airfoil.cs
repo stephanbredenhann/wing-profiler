@@ -19,7 +19,8 @@ public sealed class Airfoil
     P[]? _sampled;
     Kulfan? _kulfan;
 
-    public Airfoil(string name, IEnumerable<P> raw)
+    /// <param name="straighten">For files from elsewhere. A section changed here keeps its frame, or a flap past 12 degrees would tilt it.</param>
+    public Airfoil(string name, IEnumerable<P> raw, bool straighten = false)
     {
         Name = name;
         var p = new List<P>();
@@ -36,7 +37,7 @@ public sealed class Airfoil
         var te = P.Lerp(p[0], p[^1], 0.5);
         var le = p.MaxBy(q => (q - te).Length);
         double tilt = Math.Atan2(te.Y - le.Y, te.X - le.X) * 180 / Math.PI;
-        if (Math.Abs(tilt) > 3) p = p.Select(q => q.Rotate(-tilt)).ToList();
+        if (straighten && Math.Abs(tilt) > 3) p = p.Select(q => q.Rotate(-tilt)).ToList();
 
         var sp = new Spline([.. p]);
         double s = Foremost(sp), nose = sp.At(s).X;
@@ -240,7 +241,7 @@ public sealed class Airfoil
     }
 
     /// <summary>Reads Selig and Lednicer .dat files and .cor files (percent or unit chord).</summary>
-    public static Airfoil Parse(string text, string fallbackName)
+    public static Airfoil Parse(string text, string fallbackName, bool straighten = true)
     {
         string? name = null;
         var pts = new List<P>();
@@ -262,7 +263,7 @@ public sealed class Airfoil
         if (pts.Count < 7) throw new FormatException($"{fallbackName}: no airfoil coordinates found.");
         var b = Geo.Bounds(pts);
         if (Math.Min(pts[0].X, pts[^1].X) < b.X0 + 0.7 * b.W) throw new FormatException($"{fallbackName}: the outline must start and end at the trailing edge.");
-        return new Airfoil(string.IsNullOrWhiteSpace(name) ? fallbackName : name.Trim(), pts);
+        return new Airfoil(string.IsNullOrWhiteSpace(name) ? fallbackName : name.Trim(), pts, straighten);
 
         static bool Num(string s, out double v) => double.TryParse(s.Trim('(', ')'), NumberStyles.Float, CultureInfo.InvariantCulture, out v);
     }
@@ -281,17 +282,17 @@ public static class Library
             using var r = new StreamReader(e.Open(), System.Text.Encoding.Latin1);
             return (Id: Path.GetFileNameWithoutExtension(e.Name), Text: r.ReadToEnd());
         }).ToList();
-        return texts.AsParallel().AsOrdered().Select(t => (t.Id, Foil: Try(t.Text, t.Id))).Where(t => t.Foil != null).Select(t => (t.Id, t.Foil!)).ToList();
+        return texts.AsParallel().AsOrdered().Select(t => (t.Id, Foil: Try(t.Text, t.Id, true))).Where(t => t.Foil != null).Select(t => (t.Id, t.Foil!)).ToList();
     }
 
     public static List<(string Id, Airfoil Foil)> LoadFolder(string dir) => !Directory.Exists(dir) ? [] :
         Directory.EnumerateFiles(dir).Where(f => Path.GetExtension(f).ToLowerInvariant() is ".dat" or ".cor" or ".txt")
-            .Select(f => (Id: Path.GetFileNameWithoutExtension(f), Foil: Try(File.ReadAllText(f), Path.GetFileNameWithoutExtension(f))))
+            .Select(f => (Id: Path.GetFileNameWithoutExtension(f), Foil: Try(File.ReadAllText(f), Path.GetFileNameWithoutExtension(f), false)))
             .Where(t => t.Foil != null).Select(t => (t.Id, t.Foil!)).ToList();
 
-    static Airfoil? Try(string text, string id)
+    static Airfoil? Try(string text, string id, bool straighten)
     {
-        try { return Airfoil.Parse(text, id); }
+        try { return Airfoil.Parse(text, id, straighten); }
         catch (FormatException) { return null; } // multi-element sections and broken files are left out of the list
     }
 }

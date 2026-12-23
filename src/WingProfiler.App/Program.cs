@@ -14,6 +14,7 @@ public sealed class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime d)
         {
+            Avalonia.Threading.Dispatcher.UIThread.UnhandledException += (_, e) => { MainWindow.Crashed(e.Exception); e.Handled = true; };
             var w = new MainWindow(); d.MainWindow = w;
             if (d.Args is { Length: > 0 } a && File.Exists(a[0])) w.Opened += (_, _) => w.OpenPath(a[0]);
         }

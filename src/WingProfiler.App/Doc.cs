@@ -100,9 +100,12 @@ public sealed class Latest
             var r = await Task.Run(work);
             if (mine == _ticket) done(r);
         }
-        catch (Exception e) when (failed != null) { if (mine == _ticket) failed(e); }
+        catch (Exception e) { if (mine == _ticket) (failed ?? (x => Files.Report(x.Message)))(e); }
         finally { _running--; Interlocked.Decrement(ref Busy); }
     }
+
+    /// <summary>Drops the result of work in progress, for when it no longer applies.</summary>
+    public void Cancel() => _ticket++;
 
     public static void Post(Action a) => Dispatcher.UIThread.Post(a);
 }

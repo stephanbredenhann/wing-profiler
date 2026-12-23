@@ -13,7 +13,7 @@ public static class Xfoil
         return new[] { configured }.Concat(dirs.Select(d => Path.Combine(d, exe))).FirstOrDefault(f => !string.IsNullOrEmpty(f) && File.Exists(f));
     }
 
-    public static async Task<Polar> SweepAsync(string exe, Airfoil foil, double re, double nCrit = 9, double from = -6, double to = 14, double step = 0.5, CancellationToken ct = default)
+    public static async Task<Polar> SweepAsync(string exe, Airfoil foil, double re, double nCrit = 9, double from = -6, double to = 14, double step = 0.5, double xtrTop = 1, CancellationToken ct = default)
     {
         var dir = Directory.CreateTempSubdirectory("wingprofiler-").FullName;
         try
@@ -22,7 +22,7 @@ public static class Xfoil
             var inv = CultureInfo.InvariantCulture;
             string Seq(double a, double b, double s) => string.Create(inv, $"ASEQ {a} {b} {s}\n");
             // Both sweeps start near zero lift and restart the boundary layer: XFOIL loses fewer points that way.
-            var script = "PLOP\nG F\n\nLOAD foil.dat\nPANE\nOPER\n" + string.Create(inv, $"VISC {re:F0}\nVPAR\nN {nCrit}\n\nITER 200\n") +
+            var script = "PLOP\nG F\n\nLOAD foil.dat\nPANE\nOPER\n" + string.Create(inv, $"VISC {re:F0}\nVPAR\nN {nCrit}\nXTR {xtrTop} 1\n\nITER 200\n") +
                 "PACC\npolar.txt\n\n" + Seq(Math.Max(0, from), to, step) + (from < 0 ? "INIT\n" + Seq(-step, from, -step) : "") + "PACC\n\nQUIT\n";
             var info = new ProcessStartInfo(exe) { WorkingDirectory = dir, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
             // Debian's xfoil traps harmless floating-point exceptions and dies. This shim (packaging/nofpe.c) turns the trap off.
@@ -39,16 +39,17 @@ public static class Xfoil
             }
             catch (OperationCanceledException)
             {
-                p.Kill(true);
+                try { p.Kill(true); await p.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None); } // until it is gone, Windows keeps the polar file locked
+                catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or TimeoutException) { }
                 ct.ThrowIfCancellationRequested(); // otherwise it was the time limit: keep whatever points were saved
             }
             var file = Path.Combine(dir, "polar.txt");
-            if (!File.Exists(file)) throw new InvalidOperationException(p.ExitCode is 136 or 134 or -8
+            if (!File.Exists(file)) throw new InvalidOperationException(p.HasExited && p.ExitCode is (136 or 134 or -8)
                 ? "XFOIL crashed with a floating-point error. The Debian and Ubuntu package has this fault."
                 : "XFOIL wrote no polar.");
             try { return Polar.Parse(await File.ReadAllTextAsync(file, ct), foil.Name + " (XFOIL)") with { Re = re, NCrit = nCrit, Source = "XFOIL" }; }
             catch (FormatException) { throw new InvalidOperationException("XFOIL did not converge at any angle for this section and Reynolds number."); }
         }
-        finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
+        finally { try { Directory.Delete(dir, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
     }
 }

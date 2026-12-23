@@ -55,7 +55,7 @@ public sealed class NumberBox : TextBox
         Put(v / _k);
     }
 
-    static double Fraction(string[] p) { var n = p.Select(q => double.Parse(q, CultureInfo.InvariantCulture)).ToArray(); return n.Length == 3 ? n[0] + n[1] / n[2] : n[0] / n[1]; }
+    static double Fraction(string[] p) { var n = p.Select(q => double.Parse(q, CultureInfo.InvariantCulture)).ToArray(); return n.Length == 3 ? (p[0].StartsWith('-') ? -1 : 1) * (Math.Abs(n[0]) + n[1] / n[2]) : n[0] / n[1]; }
     void Put(double v) { _set(Math.Clamp(v, _min, _max)); Show(); Doc.Commit(); }
 
     protected override void OnKeyDown(KeyEventArgs e)

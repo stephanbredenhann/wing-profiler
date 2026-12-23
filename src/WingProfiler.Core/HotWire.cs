@@ -65,7 +65,7 @@ public static class HotWireCam
         var m = p.HotWire; var chk = Check.New(); double len = p.Sections[panel + 1].Y - p.Sections[panel].Y;
         HotWireJob Fail(string e) { chk.Errors.Add(e); return new("", [], [], [], default, len, 0, 0, chk, 0); }
         if (p.Problems() is { Count: > 0 } pr) return Fail(pr[0]);
-        if (m.Axes.Length != 4 || m.Axes.Distinct().Count() != 4 || !m.Axes.All(c => "XYZABCUVW".Contains(c))) return Fail("Axis names must be four different letters, for example XYUV or XYZA.");
+        if (!Axes(m)) return Fail("Axis names must be four different letters, for example XYUV or XYZA.");
         if (!(m.Feed > 0 && m.TravelFeed > 0 && m.KerfFeed > 0 && m.MaxFeed > 0 && m.Kerf >= 0)) return Fail("Speeds must be above zero and kerf cannot be negative.");
         if (m.BlockGap < 0 || m.BlockGap + len > m.Towers) return Fail($"The {len:0} mm panel does not fit between the towers with a {m.BlockGap:0} mm gap.");
 
@@ -157,6 +157,8 @@ public static class HotWireCam
         Verify(m, moves, nc, fc, mirror ? slitB : slitA, mirror ? slitA : slitB, z0, z1, block, chk);
         return new(code, moves, nc, fc, block, len, kn, kf, chk, moves.Sum(q => q.Seconds) / 60);
     }
+
+    static bool Axes(HotWire m) => m.Axes.Length == 4 && m.Axes.Distinct().Count() == 4 && m.Axes.All(c => "XYZABCUVW".Contains(c));
 
     /// <summary>Width of foam melted by wire moving at this speed. Limited to three times the measured width, where the rule no longer holds.</summary>
     static double KerfAt(HotWire m, double speed) => m.Kerf * Math.Min(3, Math.Pow(m.KerfFeed / Math.Max(speed, 1e-6), m.KerfPower));
@@ -346,7 +348,7 @@ public static class HotWireCam
     public static (string GCode, double[] Feeds, Check Check) Coupon(HotWire m, double depth = 60)
     {
         double top = Math.Min(m.Feed, m.MaxFeed), travel = Math.Min(m.TravelFeed, m.MaxFeed); double[] feeds = [top * 0.5, top, Math.Min(m.MaxFeed, top * 1.6)]; var chk = Check.New();
-        if (m.Axes.Length != 4 || !(top > 0 && travel > 0)) { chk.Errors.Add("Set the axis letters and speeds first."); return ("", feeds, chk); }
+        if (!Axes(m) || !(top > 0 && travel > 0)) { chk.Errors.Add("Set the axis letters and speeds first."); return ("", feeds, chk); }
         var b = new StringBuilder("(Wing Profiler - foam kerf test. Block at least 50 mm thick. Measure the strips between cuts 1-2, 3-4 and 5-6)\nG21\nG90\nG94\n");
         GCode.Custom(b, m.Header);
         if (m.Heat > 0) b.Append($"M3 S{GCode.N(m.Heat)}\nG4 P{GCode.N(m.WarmUp)}\n");

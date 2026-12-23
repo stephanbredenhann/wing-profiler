@@ -26,6 +26,9 @@ public sealed class Chart : Control
 
     public Chart() { ClipToBounds = true; MinHeight = 120; }
 
+    /// <summary>One more decimal than the axis shows.</summary>
+    internal static string Finer(string f) => f.EndsWith('%') ? Finer(f[..^1]) + "%" : f.Contains('.') ? f + "#" : f + ".#";
+
     static double[] Ticks(double lo, double hi, int n)
     {
         double raw = (hi - lo) / n, mag = Math.Pow(10, Math.Floor(Math.Log10(raw))), f = raw / mag, step = (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * mag;
@@ -97,7 +100,7 @@ public sealed class Chart : Control
         if (rows.Count == 0) return;
         if (!NearestPoint) ctx.DrawLine(new Pen(Look.Mist), new(S(rows[0].P).X, area.Y), new(S(rows[0].P).X, area.Bottom));
         foreach (var (s, p) in rows) { ctx.DrawEllipse(Look.Parchment, null, S(p), 6, 6); ctx.DrawEllipse(s.Brush, null, S(p), 4, 4); }
-        var lines = rows.Select(r => (r.S.Brush, T: Look.Text($"{r.P.Y.ToString(YFormat + "#", CultureInfo.InvariantCulture)}  at {r.P.X.ToString(XFormat + "#", CultureInfo.InvariantCulture)}", 12, Look.Ink, Look.Mono), N: Look.Text(r.S.Name, 11))).ToList();
+        var lines = rows.Select(r => (r.S.Brush, T: Look.Text($"{r.P.Y.ToString(Finer(YFormat), CultureInfo.InvariantCulture)}  at {r.P.X.ToString(Finer(XFormat), CultureInfo.InvariantCulture)}", 12, Look.Ink, Look.Mono), N: Look.Text(r.S.Name, 11))).ToList();
         double w = lines.Max(l => Math.Max(l.T.Width, l.N.Width)) + 30, hh = lines.Count * 34 + 8;
         double bx = h.X + 14 + w > Bounds.Width ? h.X - 14 - w : h.X + 14, by = Math.Clamp(h.Y - hh / 2, 2, Math.Max(2, Bounds.Height - hh - 2));
         ctx.DrawRectangle(Look.Bone, new Pen(Look.Stone), new Rect(bx, by, w, hh), 4, 4);

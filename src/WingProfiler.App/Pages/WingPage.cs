@@ -14,7 +14,7 @@ public sealed class WingPage : IPage
 
     public WingPage()
     {
-        _plan.Extent = () => { var b = Geo.Bounds(Doc.Project.Plan().Outer); return new(b.X0 - b.W * 0.02, b.Y0 - 20, b.X1, b.Y1 + 10); }; _plan.Paint = PaintPlan;
+        _plan.Extent = () => { if (Doc.Project.Problems().Count > 0) return default; var b = Geo.Bounds(Doc.Project.Plan().Outer); return new(b.X0 - b.W * 0.02, b.Y0 - 20, b.X1, b.Y1 + 10); }; _plan.Paint = PaintPlan;
         var seg = Ui.Segments("wing-view", 0, i => { _mode = i; Show(); }, "Skin", "Structure", "Plan");
         var centre = new Grid { RowDefinitions = [new(GridLength.Auto), new(6, GridUnitType.Star), new(12, GridUnitType.Pixel), new(5, GridUnitType.Star)], Children = { seg, Ui.At(Ui.Sheet(_view), 0, 1), Ui.At(Ui.Sheet(new Grid { ColumnDefinitions = new("*,*"), Children = { _span, Ui.At(_sink, 1) } }), 0, 3) } };
         View = Ui.Page(Ui.Scroll(_left), centre, Ui.Scroll(_right));
@@ -40,13 +40,14 @@ public sealed class WingPage : IPage
             var tools = new List<Control>();
             if (!last) tools.Add(Ui.Button("Add section after", () =>
             {
+                if (p.Problems().Count > 0) { Files.Report(p.Problems()[0]); return; }
                 var m = p.At((s.Y + p.Sections[i + 1].Y) / 2);
                 p.Sections.Insert(i + 1, new() { Y = Math.Round(m.Y, 1), Chord = Math.Round(m.Chord, 1), LeX = Math.Round(m.LeX, 1), Twist = Math.Round(m.Twist, 2), Airfoil = p.Use(m.Foil), Dihedral = s.Dihedral, Bays = Math.Max(1, s.Bays / 2) }); s.Bays = Math.Max(1, s.Bays - s.Bays / 2); Doc.Commit(true);
             }, "link"));
             if (i > 0 && p.Sections.Count > 2) tools.Add(Ui.Button("Remove", () => { p.Sections.RemoveAt(i); Doc.Commit(true); }, "link"));
             rows.Add(Ui.Line(tools)); cards.Children.Add(Ui.Group(i == 0 ? "Root" : last ? "Tip" : $"Section {i + 1}", rows));
         }
-        cards.Children.Add(Ui.Wrap(Ui.Button("Make elliptical", () => { p.MakeElliptical(); Doc.Commit(true); }, tip: "Keeps the span and root chord and replaces the sections with eight elliptical panels. Undo brings the old wing back.")));
+        cards.Children.Add(Ui.Wrap(Ui.Button("Make elliptical", () => { if (p.Problems().Count > 0) { Files.Report(p.Problems()[0]); return; } p.MakeElliptical(); Doc.Commit(true); }, tip: "Keeps the span and root chord and replaces the sections with eight elliptical panels. Undo brings the old wing back.")));
         _left.Content = cards; var f = p.Flight;
         _right.Content = new StackPanel { Spacing = 12, Children = { Ui.Group("Flight", Ui.Number("Flying weight", () => f.MassG, v => f.MassG = v, Unit.None, 1, 1e6, 10, suffix: "g"), Ui.Number("Cruise speed", () => f.Speed, v => f.Speed = v, Unit.None, 1, 150, 0.5, suffix: "m/s"), Ui.Number("Field altitude", () => f.Altitude, v => f.Altitude = v, Unit.None, -400, 10000, 100, suffix: "m"),
             Ui.Number("Air smoothness", () => f.NCrit, v => f.NCrit = v, Unit.None, 1, 14, 0.5, "Ncrit. 9 is average, 11 to 13 calm, 4 to 7 rough."), Ui.Number("Balance point", () => f.CgPercent, v => f.CgPercent = v, Unit.Percent, 0, 100, 1, "Percent of the mean chord. 25 to 33 is usual with a tail; 15 to 20 for a flying wing."),
@@ -56,13 +57,13 @@ public sealed class WingPage : IPage
 
     void Show()
     {
-        _view.Content = _mode == 2 ? _plan : _3d; _plan.InvalidateVisual(); var p = Doc.Snapshot(); if (_mode == 2 || p.Problems().Count > 0) return; int mode = _mode;
+        _view.Content = _mode == 2 ? _plan : _3d; _plan.InvalidateVisual(); var p = Doc.Snapshot(); _mesh.Cancel(); if (_mode == 2 || p.Problems().Count > 0) return; int mode = _mode;
         _mesh.Run(() => View3D.Build(p, mode == 0, mode == 1 ? PartMaker.Build(p).Ribs : null), m => _3d.Mesh = m);
     }
 
     public void Refresh()
     {
-        var p = Doc.Snapshot(); Show();
+        var p = Doc.Snapshot(); Show(); _run.Cancel();
         if (p.Problems() is { Count: > 0 } bad) { _facts.Content = Ui.Group("Fix first", bad.Select(b => (Control)Ui.Text(b, "bad", TextWrapping.Wrap))); return; }
         var w = p.Stats(); Facts(null);
         _run.Run(() => LiftingLine.Solve(p, step: 0.5), r =>

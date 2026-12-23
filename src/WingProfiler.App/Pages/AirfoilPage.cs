@@ -37,8 +37,9 @@ public sealed class AirfoilPage : IPage
     double _thin = 0, _thick = 0.4, _re = 200_000, _ncrit = 9, _alpha = 3, _xtr = 100;
     int _mode, _view; Airfoil _base; Airfoil _now; CancellationTokenSource? _stop;
     (double T, double Tx, double C, double Cx, double Gap, double Flap, double Hinge) _edit;
-    readonly List<Airfoil> _pins = []; readonly List<(Polar Polar, Airfoil Foil)> _extra = [];
-    List<Polar> _polars = []; string _saveAs = ""; IReadOnlyList<Ranked> _ranked = [];
+    readonly List<(Airfoil Foil, double? Re)> _pins = []; // with a Reynolds number, the pin stays at it when the conditions change
+    readonly List<(Polar Polar, Airfoil Foil)> _extra = [];
+    List<Polar> _polars = []; double _xfoilTrip; string _saveAs = ""; IReadOnlyList<Ranked> _ranked = [];
 
     public Control View { get; }
     public Airfoil Current => _now;
@@ -102,7 +103,8 @@ public sealed class AirfoilPage : IPage
                 Ui.Number("Lowest CM", () => g.MinCM, v => g.MinCM = v, Unit.None, -0.5, 0.2, 0.01, "Use about 0 for a flying wing without a tail."),
                 Ui.Wrap(Ui.Button("Rank library", Rank, "primary"), Ui.Button("Use my wing's numbers", () =>
                 {
-                    var w = Doc.Project.Stats(); g.Re = Math.Round(Doc.Project.Flight.Re(w.Mac) / 1000) * 1000; g.CruiseCL = Math.Round(Math.Clamp(w.CruiseCL, 0.05, 1.5), 2);
+                    if (Doc.Project.Problems() is { Count: > 0 } bad) { Files.Report(bad[0]); return; }
+                    var w = Doc.Project.Stats(); g.Re = Math.Clamp(Math.Round(Doc.Project.Flight.Re(w.Mac) / 1000) * 1000, 2e4, 1e7); g.CruiseCL = Math.Round(Math.Clamp(w.CruiseCL, 0.05, 1.5), 2);
                     _re = g.Re; _ncrit = g.NCrit = Doc.Project.Flight.NCrit; Doc.Commit(); BuildLeft(); BuildRight(); Recalc();
                 })), _count]);
             _left.Content = Frame(form, _list); ShowRanked();
@@ -124,7 +126,7 @@ public sealed class AirfoilPage : IPage
     void Rank()
     {
         var g = Doc.Snapshot().Goal; _count.Text = "scoring the library"; _re = g.Re; _ncrit = g.NCrit; BuildRight(); Recalc();
-        _rank.Run(() => Search.Rank(Doc.Library, g), r => { _ranked = r; if (_mode == 1) ShowRanked(); });
+        var all = Doc.Library.ToList(); _rank.Run(() => Search.Rank(all, g), r => { _ranked = r; if (_mode == 1) ShowRanked(); });
     }
 
     void ShowRanked()
@@ -187,9 +189,9 @@ public sealed class AirfoilPage : IPage
                 Ui.TextField("Save as", () => _saveAs, v => _saveAs = v), Ui.Wrap(Ui.Button("Add to my library", SaveToLibrary), Ui.Button("Export .dat", () => Files.Save(_saveAs + ".dat", "Airfoil", "dat", _now.Rename(_saveAs).ToDat()), "ghost"))),
             Ui.Group("Improve", Ui.Note("Reshapes this section for the goals under Best for my wing. The result is only as good as those goals."),
                 Ui.Wrap(Ui.Button(_stop == null ? "Optimise" : "Stop", Optimise, _stop == null ? "" : "primary"),
-                    Ui.Button("Blend with pinned", () => { if (_pins.Count == 0) { Say("Pin a second section first."); return; } Doc.SetFoil(Airfoil.Blend(_now, _pins[0], 0.5)); }, "ghost", "Half this section, half the first pinned one."),
-                    Ui.Button("Camber from pinned", () => { if (_pins.Count == 0) { Say("Pin a second section first."); return; } Doc.SetFoil(Airfoil.CamberOfThicknessOf(_pins[0], _now, $"{_now.Name} on {_pins[0].Name} camber")); }, "ghost"),
-                    Ui.Button("Lower side from pinned", () => { if (_pins.Count == 0) { Say("Pin a second section first."); return; } Doc.SetFoil(Airfoil.UpperOfLowerOf(_now, _pins[0], $"{_now.Name} over {_pins[0].Name}")); }, "ghost"))),
+                    Ui.Button("Blend with pinned", () => { if (_pins.Count == 0) { Say("Pin a second section first."); return; } Doc.SetFoil(Airfoil.Blend(_now, _pins[0].Foil, 0.5)); }, "ghost", "Half this section, half the first pinned one."),
+                    Ui.Button("Camber from pinned", () => { if (_pins.Count == 0) { Say("Pin a second section first."); return; } Doc.SetFoil(Airfoil.CamberOfThicknessOf(_pins[0].Foil, _now, $"{_now.Name} on {_pins[0].Foil.Name} camber")); }, "ghost"),
+                    Ui.Button("Lower side from pinned", () => { if (_pins.Count == 0) { Say("Pin a second section first."); return; } Doc.SetFoil(Airfoil.UpperOfLowerOf(_now, _pins[0].Foil, $"{_now.Name} over {_pins[0].Foil.Name}")); }, "ghost"))),
             Ui.Group("Check against", Ui.Wrap(Ui.Button("Run XFOIL", RunXfoil, tip: "Runs an installed copy of XFOIL at the same conditions."), Ui.Button("Load measured polar", LoadPolar, "ghost", "XFOIL or XFLR5 polar, or a CSV with alpha, CL and CD.")), _status.Free()) } };
         if (_facts.Content == null) ShowFacts();
     }
@@ -216,19 +218,20 @@ public sealed class AirfoilPage : IPage
             if (Math.Abs(e.Flap) > 1e-6) f = f.WithFlap(e.Hinge, e.Flap);
             _now = ReferenceEquals(f, _base) || f.Name.EndsWith(" edited") ? f : f.Rename(f.Name + " edited");
         }
-        catch (FormatException x) { Say(x.Message); return; }
+        catch (FormatException x) { _run.Cancel(); Say(x.Message); return; }
+        _extra.RemoveAll(x => x.Polar.Source == "XFOIL" && (x.Foil != _now || x.Polar.Re != _re || x.Polar.NCrit != _ncrit || _xfoilTrip != _xtr)); // made for other conditions
         static double? Diff(double a, double b) => Math.Abs(a - b) < 1e-9 ? null : a;
         _shape.InvalidateVisual(); Legend();
-        var foils = new[] { _now }.Concat(_pins).ToArray(); double re = _re, n = _ncrit, xt = _xtr / 100, al = _alpha;
-        _run.Run(() => (Polars: foils.Select(f => NeuralFoil.Accurate.Sweep(f, re, n, -8, 16, 0.5, xt)).ToList(), Points: foils.Select(f => NeuralFoil.Accurate.Analyze(f.Kulfan, al, re, n, xt)).ToList()), r =>
+        var foils = new[] { _now }.Concat(_pins.Select(p => p.Foil)).ToArray(); var res = new[] { _re }.Concat(_pins.Select(p => p.Re ?? _re)).ToArray(); var names = foils.Select((f, i) => i > 0 && _pins[i - 1].Re is { } r ? $"{f.Name}, Re {Ui.Re(r)}" : f.Name).ToArray(); double n = _ncrit, xt = _xtr / 100, al = _alpha;
+        _run.Run(() => (Polars: foils.Select((f, i) => NeuralFoil.Accurate.Sweep(f, res[i], n, -8, 16, 0.5, xt)).ToList(), Points: foils.Select((f, i) => NeuralFoil.Accurate.Analyze(f.Kulfan, al, res[i], n, xt)).ToList()), r =>
         {
-            _polars = r.Polars; var series = _polars.Select((p, i) => (P: p, Name: foils[i].Name, B: Look.Series[i], Dash: false, Dots: false)).ToList();
+            _polars = r.Polars; var series = _polars.Select((p, i) => (P: p, Name: names[i], B: Look.Series[i], Dash: false, Dots: false)).ToList();
             series.AddRange(_extra.Select(x => (x.Polar, x.Polar.Label, Look.Series[Math.Max(0, Array.IndexOf(foils, x.Foil))], true, x.Polar.Source == "file")));
             IReadOnlyList<Series> Make(Func<Aero, P> f, Func<Aero, bool>? ok = null) => series.Select(s => new Series(s.Name, s.P.Points.Where(ok ?? (_ => true)).Select(f).ToList(), s.B, s.Dash, s.Dots)).ToList();
             _polar.XRange = (0, Math.Min(0.06, Math.Max(0.02, _polars[0].Points.Min(p => p.CD) * 4))); _polar.YRange = (Math.Min(-0.4, _polars.Min(p => p.Points.Min(q => q.CL))), _polars.Max(p => p.MaxCL!.CL) + 0.15);
             _polar.Series = Make(a => new(a.CD, a.CL)); _cl.Series = Make(a => new(a.Alpha, a.CL)); _cl.Marker = _cm.Marker = (al, $"{al:0.#}°"); _cm.Series = Make(a => new(a.Alpha, a.CM)); _ld.Series = Make(a => new(a.CL, a.LD), a => a.CL > 0);
             _cp.Title = $"Pressure along the chord at {al:0.#}°";
-            _cp.Series = r.Points.SelectMany((a, i) => new[] { new Series(foils[i].Name + ", top", Cp(a.UpperUe), Look.Series[i]), new Series(foils[i].Name + ", bottom", Cp(a.LowerUe), Look.Series[i], true) }).ToList();
+            _cp.Series = r.Points.SelectMany((a, i) => new[] { new Series(names[i] + ", top", Cp(a.UpperUe), Look.Series[i]), new Series(names[i] + ", bottom", Cp(a.LowerUe), Look.Series[i], true) }).ToList();
             static List<P> Cp(double[] ue) => ue.Select((u, k) => new P((k + 0.5) / 32, u * u - 1)).ToList();
             ShowFacts(); _tableRefresh();
         }, x => Say(x.Message));
@@ -236,14 +239,14 @@ public sealed class AirfoilPage : IPage
 
     void Legend()
     {
-        var line = Ui.Line(Chip(_now, 0, null)); line.Spacing = 14;
-        foreach (var (p, i) in _pins.Select((p, i) => (p, i))) line.Children.Add(Chip(p, i + 1, () => { _pins.RemoveAt(i); Recalc(); }));
+        var line = Ui.Wrap(Chip(_now, 0, null)); line.ItemSpacing = 14; line.LineSpacing = 0;
+        foreach (var (p, i) in _pins.Select((p, i) => (p, i))) line.Children.Add(Chip(p.Foil, i + 1, () => { _pins.RemoveAt(i); Recalc(); }, p.Re));
         if (_extra.Count > 0) line.Children.Add(Ui.Text(_extra[^1].Polar.Source == "file" ? "dots: measured" : "dashed: XFOIL", "label"));
-        if (_pins.Count < 4) line.Children.Add(Ui.Button("Pin to compare", () => { _pins.Add(_now); Recalc(); }, "link"));
+        if (_pins.Count < 4) line.Children.Add(Ui.Line(Ui.Button("Pin", () => { _pins.Add((_now, null)); Recalc(); }, "link", "Keep this section on the charts to compare others with it."), Ui.Button("Pin at this Re", () => { _pins.Add((_now, _re)); Recalc(); }, "link", "Keep this curve as it is, then change the Reynolds number to see the difference.")));
         _legend.Content = line;
-        static Control Chip(Airfoil f, int i, Action? close)
+        static Control Chip(Airfoil f, int i, Action? close, double? re = null)
         {
-            var l = Ui.Line(new Border { Width = 14, Height = 3, CornerRadius = new(1.5), Background = Look.Series[i], VerticalAlignment = VerticalAlignment.Center }, new TextBlock { Text = f.Name, MaxWidth = 160, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
+            var l = Ui.Line(new Border { Width = 14, Height = 3, CornerRadius = new(1.5), Background = Look.Series[i], VerticalAlignment = VerticalAlignment.Center }, new TextBlock { Text = re is { } r ? $"{f.Name}, {Ui.Re(r)}" : f.Name, MaxWidth = 170, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
             if (close != null) l.Children.Add(Ui.Button("×", close, "ghost", "Unpin").With(b => { b.Padding = new(4, 0); Avalonia.Automation.AutomationProperties.SetName(b, $"Unpin {f.Name}"); }));
             l.Spacing = 6; return l;
         }
@@ -253,7 +256,7 @@ public sealed class AirfoilPage : IPage
     {
         g.Line(new(0, 0), new(1, 0), Look.Pen(Look.Stone, 1, new DashStyle([4, 4], 0)));
         for (int i = 0; i <= 10; i++) { g.Line(new P(i / 10.0, 0) + new P(0, 3 / g.Scale), new P(i / 10.0, 0) - new P(0, 3 / g.Scale), Look.Pen(Look.Mist)); }
-        foreach (var (p, i) in _pins.Select((p, i) => (p, i))) g.Poly([p.Sample()], null, Look.Pen(Look.Series[i + 1], 1.5));
+        foreach (var (p, i) in _pins.Select((p, i) => (p, i))) g.Poly([p.Foil.Sample()], null, Look.Pen(Look.Series[i + 1], 1.5));
         if (!ReferenceEquals(_now, Doc.Foil)) g.Poly([Doc.Foil.Sample()], null, Look.Pen(Look.Mist, 1));
         var s = _now.Sample(); g.Poly([s], Look.Linen, Look.Pen(Look.Series[0], 2));
         g.Line(Enumerable.Range(1, 60).Select(i => { var (u, l) = _now.At(i / 61.0); return new P(i / 61.0, (u + l) / 2); }).ToList(), Look.Pen(Look.Ash, 1, new DashStyle([5, 3], 0)));
@@ -288,7 +291,7 @@ public sealed class AirfoilPage : IPage
         try
         {
             var best = await Task.Run(() => Search.Optimize(start, goal, progress: (i, _, c) => { if (i % 5 == 0) Latest.Post(() => Say($"Generation {i} of 120. Score {c:0.0}, lower is better.")); }, ct: ct));
-            if (!_pins.Contains(start) && _pins.Count < 4) _pins.Insert(0, start);
+            if (_pins.All(p => p.Foil != start) && _pins.Count < 4) _pins.Insert(0, (start, null));
             Doc.SetFoil(best); Say("Done. The starting section is pinned so you can compare them.");
         }
         catch (Exception e) when (e is FormatException or AggregateException) { Say("The optimiser could not use this section: " + e.Message); }
@@ -298,8 +301,9 @@ public sealed class AirfoilPage : IPage
     async void RunXfoil()
     {
         if (Xfoil.Find(Doc.Settings.XfoilPath) is not { } exe) { Say(OperatingSystem.IsWindows() ? "XFOIL is not installed. Get XFOIL6.99.zip from web.mit.edu/drela/Public/web/xfoil and put xfoil.exe next to this program." : "XFOIL is not installed. Debian: sudo apt install xfoil. Arch: install xfoil from the AUR."); return; }
-        var f = _now; Say("Running XFOIL");
-        try { var p = await Xfoil.SweepAsync(exe, f, _re, _ncrit, -6, 14, 0.5); _extra.RemoveAll(x => x.Polar.Source == "XFOIL"); if (ReferenceEquals(f, _now)) { _extra.Add((p, f)); Recalc(); } Say($"XFOIL converged at {p.Points.Count} of 41 angles."); }
+        var f = _now; double re = _re, n = _ncrit, trip = _xtr; Say("Running XFOIL");
+        try { var p = await Xfoil.SweepAsync(exe, f, re, n, -6, 14, 0.5, trip / 100); if (f != _now || re != _re || n != _ncrit || trip != _xtr) { Say("The section or conditions changed while XFOIL ran. Run it again."); return; }
+            _extra.RemoveAll(x => x.Polar.Source == "XFOIL"); _xfoilTrip = trip; _extra.Add((p, f)); Recalc(); Say($"XFOIL converged at {p.Points.Count} of 41 angles."); }
         catch (Exception e) when (e is InvalidOperationException or IOException or System.ComponentModel.Win32Exception) { Say(e.Message); }
     }
 
@@ -307,7 +311,7 @@ public sealed class AirfoilPage : IPage
     {
         if (await Files.Open("Polar", "txt", "csv", "pol", "dat") is not { } path) return;
         try { _extra.Add((Polar.Parse(await File.ReadAllTextAsync(path), Path.GetFileNameWithoutExtension(path)), _now)); Recalc(); Say("Loaded " + Path.GetFileName(path)); }
-        catch (Exception e) when (e is FormatException or IOException) { Say(e.Message); }
+        catch (Exception e) when (e is FormatException or IOException or UnauthorizedAccessException) { Say(e.Message); }
     }
 }
 

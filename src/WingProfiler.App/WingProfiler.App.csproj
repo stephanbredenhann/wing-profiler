@@ -20,6 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="WingProfiler.Tests" />
     <ProjectReference Include="../WingProfiler.Core/WingProfiler.Core.csproj" />
     <AvaloniaResource Include="Assets/**" Exclude="Assets/icon.ico;Assets/icon.svg" />
   </ItemGroup>

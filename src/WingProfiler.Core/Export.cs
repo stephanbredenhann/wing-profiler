@@ -116,6 +116,6 @@ public static class Export
         }
         // A closed outline can start anywhere; begin at the point furthest aft.
         if ((o[0] - o[^1]).Length < tol) { o.RemoveAt(o.Count - 1); int te = Enumerable.Range(0, o.Count).MaxBy(i => o[i].X); o = [.. o[te..], .. o[..(te + 1)]]; }
-        return new Airfoil(Path.GetFileNameWithoutExtension(file), o);
+        return new Airfoil(Path.GetFileNameWithoutExtension(file), o, true);
     }
 }

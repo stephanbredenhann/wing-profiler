@@ -152,6 +152,8 @@ public sealed class Project
     public static Project FromJson(string json)
     {
         var p = JsonSerializer.Deserialize<Project>(json, Json) ?? throw new FormatException("The project file is empty.");
+        if (p.Sections == null || p.Sections.Any(s => s?.Airfoil == null) || p.Airfoils == null || p.Structure is not { Spars: not null, Sheets: not null, Surfaces: not null } || p.Flight == null || p.Goal == null || p.Router == null || p.HotWire?.Axes == null)
+            throw new FormatException("The project file is damaged: a part of it is missing.");
         if (p.Version > 1) throw new FormatException("This project was saved by a newer version of Wing Profiler.");
         if (p.Sections.Count < 2) throw new FormatException("The project has fewer than two wing sections.");
         foreach (var s in p.Sections) if (!p.Airfoils.ContainsKey(s.Airfoil)) throw new FormatException($"The project does not contain the airfoil \"{s.Airfoil}\".");
@@ -182,7 +184,7 @@ public sealed class Project
         return key;
     }
 
-    public Airfoil Foil(string key) => Parsed.GetOrAdd(Airfoils[key], t => Airfoil.Parse(t, key));
+    public Airfoil Foil(string key) => Parsed.GetOrAdd(Airfoils[key], t => Airfoil.Parse(t, key, straighten: false));
 
     [JsonIgnore] public double HalfSpan => Sections[^1].Y;
 
@@ -207,7 +209,7 @@ public sealed class Project
     public Station At(double y)
     {
         int i = PanelAt(y); var a = Sections[i]; var b = Sections[i + 1];
-        double t = Math.Clamp((y - a.Y) / (b.Y - a.Y), 0, 1);
+        double d = b.Y - a.Y, t = d > 1e-9 ? Math.Clamp((y - a.Y) / d, 0, 1) : 0;
         double L(double u, double v) => u + (v - u) * t;
         return new(y, L(a.Chord, b.Chord), L(a.LeX, b.LeX), L(a.Twist, b.Twist), Airfoil.Blend(Foil(a.Airfoil), Foil(b.Airfoil), a.Airfoil == b.Airfoil ? 0 : t));
     }

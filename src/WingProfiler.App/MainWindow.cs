@@ -23,7 +23,7 @@ public sealed class MainWindow : Window
         var foil = new AirfoilPage(); _pages = [foil, new TunnelPage(() => foil.Current), new WingPage(), new StructurePage(), new CutPage()];
         _tabs = Names.Select((n, i) => { var b = new RadioButton { Content = n, GroupName = "nav", Classes = { "nav" }, IsChecked = i == 0 }; b.IsCheckedChanged += (_, _) => { if (b.IsChecked == true) Go(i); }; return b; }).ToArray();
         _undo = Ui.Button("Undo", Doc.Undo, "ghost", "Ctrl+Z"); _redo = Ui.Button("Redo", Doc.Redo, "ghost", "Ctrl+Shift+Z"); Avalonia.Automation.AutomationProperties.SetName(_name, "Project name");
-        _name.LostFocus += (_, _) => { if (!string.IsNullOrWhiteSpace(_name.Text)) Doc.Project.Name = _name.Text.Trim(); Doc.Commit(); }; _name.KeyDown += (_, e) => { if (e.Key == Key.Enter) _body.Focus(); };
+        _name.LostFocus += (_, _) => { if (!string.IsNullOrWhiteSpace(_name.Text)) Doc.Project.Name = _name.Text.Trim(); Doc.Commit(); }; _name.KeyDown += (_, e) => { if (e.Key == Key.Enter) Settle(); };
         var units = Ui.Button(Doc.Settings.Inches ? "inch" : "mm", () => { }, "ghost", "Switch between millimetres and inches"); units.Click += (_, _) => { Doc.Settings.Inches = !Doc.Settings.Inches; Doc.Settings.Save(); units.Content = Doc.Settings.Inches ? "inch" : "mm"; _pages[_at].Rebuild(); };
         var mark = new Image { Source = new Bitmap(AssetLoader.Open(new("avares://wing-profiler/Assets/icon.png"))), Width = 22, Height = 22 };
         var left = Ui.Line(mark, new TextBlock { Text = "Wing Profiler", FontSize = 14, FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center });
@@ -38,8 +38,16 @@ public sealed class MainWindow : Window
         Keys(Key.S, () => _ = Save(false)); Keys(Key.S, () => _ = Save(true), true); Keys(Key.O, Open); Keys(Key.N, New); Keys(Key.Z, Doc.Undo); Keys(Key.Z, Doc.Redo, true); Keys(Key.Y, Doc.Redo);
         for (int i = 0; i < 5; i++) { int k = i; KeyBindings.Add(new() { Gesture = new(Key.D1 + i, KeyModifiers.Control), Command = new Act(() => Go(k)) }); }
         DragDrop.SetAllowDrop(this, true); DragDrop.AddDropHandler(this, (_, e) => { if (e.DataTransfer.TryGetFiles()?.FirstOrDefault()?.Path is { IsFile: true } u) OpenPath(u.LocalPath); });
-        Closing += async (_, e) => { if (_closing || !Doc.Dirty) return; e.Cancel = true; if (await MayDiscard()) { _closing = true; Close(); } };
+        Closing += async (_, e) => { Settle(); if (_closing || !Doc.Dirty) return; e.Cancel = true; if (await MayDiscard()) { _closing = true; Close(); } };
         LoadLibrary(foil);
+    }
+
+    /// <summary>Last resort: keep the program and the work alive, and say what happened.</summary>
+    public static void Crashed(Exception e)
+    {
+        var copy = Path.Combine(Path.GetTempPath(), $"wing-profiler-recovery-{DateTime.Now:yyyyMMdd-HHmmss}.wing");
+        try { File.WriteAllText(copy, Doc.Project.ToJson()); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { copy = "nowhere, the disk refused it"; }
+        Files.Report($"Something went wrong: {e.Message} A copy of your project is in {copy}"); Console.Error.WriteLine(e);
     }
 
     sealed class Act(Action a) : System.Windows.Input.ICommand { public event EventHandler? CanExecuteChanged { add { } remove { } } public bool CanExecute(object? p) => true; public void Execute(object? p) => a(); }
@@ -53,7 +61,10 @@ public sealed class MainWindow : Window
 
     void Header() { _undo.IsEnabled = Doc.CanUndo; _redo.IsEnabled = Doc.CanRedo; if (!_name.IsFocused) _name.Text = Doc.Project.Name; Title = $"{(Doc.Dirty ? "• " : "")}{Doc.Project.Name} - Wing Profiler"; }
 
-    public void Go(int i) { _tabs[i].IsChecked = true; if (_at == i) return; _at = i; _body.Content = _pages[i].View; _pages[i].Rebuild(); }
+    /// <summary>Leaves the field being typed in, so its value is taken before saving, closing or changing page.</summary>
+    void Settle() => FocusManager?.Focus(null);
+
+    public void Go(int i) { Settle(); _tabs[i].IsChecked = true; if (_at == i) return; _at = i; _body.Content = _pages[i].View; _pages[i].Rebuild(); }
 
     async void New() { if (await MayDiscard()) { Doc.Replace(Project.New(), null); _status.Text = "New project"; } }
     async void Open() { if (await Files.Open("Project or airfoil", "wing", "dat", "cor", "dxf") is { } p) OpenPath(p); }
@@ -75,7 +86,7 @@ public sealed class MainWindow : Window
 
     async Task<bool> Save(bool ask)
     {
-        if (_name.IsFocused) _body.Focus();
+        Settle();
         var path = !ask && Doc.File != null ? Doc.File : await Files.AskSave(Doc.Project.Name, "Wing Profiler project", "wing"); if (path == null) return false;
         try { Doc.Save(path); Remember(path); _status.Text = "Saved " + path; return true; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _status.Text = "Could not save: " + e.Message; return false; }
     }
@@ -84,8 +95,7 @@ public sealed class MainWindow : Window
 
     async Task<bool> MayDiscard()
     {
-        if (!Doc.Dirty) return true; int r = 0; var d = new Window { Title = "Unsaved changes", Width = 420, SizeToContent = SizeToContent.Height, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-        d.Content = new StackPanel { Margin = new(24), Spacing = 16, Children = { Ui.Text($"Save changes to {Doc.Project.Name}?", "h", TextWrapping.Wrap), Ui.Line(Ui.Button("Save", () => { r = 1; d.Close(); }, "primary"), Ui.Button("Discard changes", () => { r = 2; d.Close(); }), Ui.Button("Cancel", d.Close, "ghost")) } }; d.KeyDown += (_, e) => { if (e.Key == Key.Escape) d.Close(); };
-        await d.ShowDialog(this); return r == 2 || r == 1 && await Save(false);
+        Settle(); if (!Doc.Dirty) return true;
+        int r = await Files.Ask($"Save changes to {Doc.Project.Name}?", "Save", "Discard changes"); return r == 1 || r == 0 && await Save(false);
     }
 }
