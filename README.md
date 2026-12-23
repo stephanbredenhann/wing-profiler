@@ -6,6 +6,8 @@ Design a model-aircraft wing, see how it will fly, and cut it. One free program 
 
 ## What it does
 
+Rest the pointer on any control or result to see what it means.
+
 **Airfoil.** 1,682 sections from the UIUC database, any NACA 4 or 5-digit code, and your own `.dat`, `.cor` or DXF files. Change thickness, camber, flap and trailing edge, or pull the outline by hand, and the polars follow as you type. Blend two sections, smooth a rough one, compare up to five, and lay a measured or XFOIL polar over the prediction.
 
 **Best for my wing.** Ranks the whole library at your Reynolds number and lift in a few seconds. An optimiser can then reshape the winner.
@@ -17,6 +19,15 @@ Design a model-aircraft wing, see how it will fly, and cut it. One free program 
 **Wing.** Any number of sections with sweep, twist and dihedral, or a true ellipse. Gives stall speed, where the stall starts, glide, sink rate and balance point.
 
 **Structure.** Ribs with strip, tube, box, slotted or full-height spars, sheeting, leading and trailing edges, lightening holes, ailerons, half ribs, nose gauges, and building tabs that hold the washout on a flat board. A spar can stay one straight stick across a cranked wing.
+
+**Simulate.** The whole model, with its tail:
+
+- *Balance:* neutral point, stability margin, tail angle for level flight, roll rate.
+- *Strength:* how much of the spar's strength a pull-up uses, where it breaks first, how far the tip bends.
+- *Launch:* a hand launch or a glide from a height, flown in real time.
+- *Power:* flight time, range, climb and top speed for a battery and motor.
+
+![Balance and neutral point of a trainer](docs/simulate.png)
 
 **Cut.**
 
@@ -42,16 +53,18 @@ Download the file for your system from the [latest release](../../releases/lates
 
 | System | How |
 | --- | --- |
-| Debian 12 or newer | `sudo apt install ./wing-profiler_0.1.0_amd64.deb` |
-| Arch | `sudo pacman -U wing-profiler-0.1.0-1-x86_64.pkg.tar.zst`, or from source: `cd packaging && makepkg -si` |
-| Windows 10 and 11 | Run `wing-profiler-0.1.0-windows-x64.exe`. Nothing to install. It is not signed, so Windows may ask first. |
-| Other Linux | Unpack `wing-profiler-0.1.0-linux-x64.tar.gz` and run `./install.sh` |
+| Debian 12 or newer | `sudo apt install ./wing-profiler_0.2.0_amd64.deb` |
+| Arch | `sudo pacman -U wing-profiler-0.2.0-1-x86_64.pkg.tar.zst`, or from source: `cd packaging && makepkg -si` |
+| Windows 10 and 11 | Run `wing-profiler-0.2.0-windows-x64.exe`. Nothing to install. It is not signed, so Windows may ask first. |
+| Other Linux | Unpack `wing-profiler-0.2.0-linux-x64.tar.gz` and run `./install.sh` |
 
 XFOIL is optional. If it is installed, **Run XFOIL** on the Airfoil page compares it with the built-in prediction.
 
 ## How far to trust the numbers
 
 Section data comes from [NeuralFoil](https://github.com/peterdsharpe/NeuralFoil), a neural network trained on XFOIL. For a NACA 4412 at Re 1,000,000 it is within 0.03 in lift and 10 % in drag of XFOIL. Each result shows how sure the model is. The wing uses a lifting line, which suits slender wings with little sweep. Tunnel smoke is ideal flow at the predicted lift; the wake behind a stall is a sketch, not CFD.
+
+Balance and roll come from a vortex lattice of the wing and a flat tail, checked against a textbook swept wing and a separate program. The body is not modelled. The strength page counts spars only, with handbook strengths, and does not check joints, webs or flutter. **It helps you choose a spar. It does not prove that a wing is safe:** load the real one before you fly it hard.
 
 ## Build
 

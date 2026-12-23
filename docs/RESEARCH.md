@@ -38,7 +38,7 @@ Nobody joins the three steps. Analysis programs do not cut, cutting programs do 
 - **GMFC `.cut` files.** Profili writes them. Doing it without a sample file and a GMFC user to test with would be guessing.
 - **XFOIL inverse design (MDES, QDES).** Dragging the outline and the optimiser cover the usual reasons for it.
 - **Mach number effects.** Models fly far too slowly for them.
-- **Tail, fuselage and stability.** XFLR5 is good at this.
+- **Fuselage and side-to-side stability.** XFLR5 is good at this. Balance, trim and roll with a tail are on the Simulate page since 0.2.
 
 ## Why C#
 
