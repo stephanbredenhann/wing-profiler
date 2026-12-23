@@ -16,9 +16,9 @@ Rest the pointer on any control or result to see what it means.
 
 ![Smoke and pressure around a section at 4 degrees](docs/tunnel.png)
 
-**Wing.** Any number of sections with sweep, twist and dihedral, or a true ellipse. Gives stall speed, where the stall starts, glide, sink rate and balance point.
+**Wing.** Any number of sections with sweep, twist and dihedral, or a true ellipse. Gives stall speed, where the stall starts, glide, sink rate and balance point, with section data for the speed the model really flies at each lift. Click the stall chart to open that place on the wing in the Airfoil page or the tunnel.
 
-**Structure.** Ribs with strip, tube, box, slotted or full-height spars, sheeting, leading and trailing edges, lightening holes, ailerons, half ribs, nose gauges, and building tabs that hold the washout on a flat board. A spar can stay one straight stick across a cranked wing.
+**Structure.** Ribs with strip, tube, box, slotted or full-height spars, sheeting, leading and trailing edges, lightening holes, ailerons, half ribs, nose gauges, and building tabs that hold the washout on a flat board. A spar can stay one straight stick across a cranked wing. Shear webs are cut for every bay, with their grain upright. Single ribs can have their own wood, thickness, holes and number. The drawing shows every slot's size, and a click on it finds its settings.
 
 **Simulate.** The whole model, with its tail:
 
@@ -29,23 +29,23 @@ Rest the pointer on any control or result to see what it means.
 
 ![Balance and neutral point of a trainer](docs/simulate.png)
 
-**Cut.**
+**Cut.** One button saves the G-code of every sheet, or of every foam core for both wing halves, and tells you if anything had to be left out. Cut the whole wing, one half, or just the two ribs you broke. Machines and materials are kept as presets.
 
 | For | Files |
 | --- | --- |
 | Laser and router | G-code with kerf or tool offset, inside cuts first, holding tabs, depth passes, corner relief |
-| Four-axis hot wire | G-code (XYUV, XYZA and others; G93 or G94) with a kerf that follows the local wire speed, spar slots, tube holes, sheeting allowance, mirrored halves |
+| Four-axis hot wire | G-code (XYUV, XYZA and others; G93 or G94) with a kerf that follows the local wire speed, spar slots, tube holes, sheeting allowance, both wing halves, and a printed setup sheet |
 | Other CAM programs | DXF, SVG and HPGL with parts nested on your sheet size |
 | Paper | Full-size PDF ribs, plan and foam guides on A4 or Letter pages with join marks |
 | 3D printing | Watertight STL |
 
 ## Before anything is cut
 
-The preview, the time estimate and the checks all use moves read back from the finished G-code, not the design it came from. A file is refused if the replay cuts into a part, leaves one attached, leaves the bed, moves fast through material, runs a stopped spindle through wood, or gives a foam core more than 0.1 mm off. Lines you add yourself are read too.
+The preview, the time estimate and the checks all use moves read back from the finished G-code, not the design it came from. A file is refused if the replay cuts into a part, leaves one attached, leaves the bed, moves fast through material, runs a stopped spindle through wood, or gives a foam core more than 0.1 mm off at the faces of the block. Between the faces a straight wire cannot follow every wing, so the program shows that error too and suggests where to divide the foam. Lines you add yourself are read too.
 
-Those checks cannot see clamps, a wrong zero point or a badly set machine. Do a dry run first. **The files have been checked by replaying them in software. They have not yet been run on a real machine.**
+Those checks cannot see clamps, a wrong zero point or a badly set machine. Do a dry run first. **The files have been checked by replaying them in software. They have not yet been run on a real machine.** [docs/VALIDATION.md](docs/VALIDATION.md) has test jobs and a measuring sheet for anyone who can.
 
-The kerf test files on the Cut page measure your own laser or foam, and are worth the ten minutes.
+The kerf and spar fit tests on the Cut page measure your own laser, foam and spars, and are worth the ten minutes.
 
 ## Install
 
@@ -62,7 +62,7 @@ XFOIL is optional. If it is installed, **Run XFOIL** on the Airfoil page compare
 
 ## How far to trust the numbers
 
-Section data comes from [NeuralFoil](https://github.com/peterdsharpe/NeuralFoil), a neural network trained on XFOIL. For a NACA 4412 at Re 1,000,000 it is within 0.03 in lift and 10 % in drag of XFOIL. Each result shows how sure the model is. The wing uses a lifting line, which suits slender wings with little sweep. Tunnel smoke is ideal flow at the predicted lift; the wake behind a stall is a sketch, not CFD.
+Section data comes from [NeuralFoil](https://github.com/peterdsharpe/NeuralFoil), a neural network trained on XFOIL. For a NACA 4412 at Re 1,000,000 it is within 0.03 in lift and 10 % in drag of XFOIL. Each result shows how sure the model is. The wing uses a lifting line, which suits slender wings with little sweep. Below about Re 40,000 the section data are weak, and the Wing page says so. Tunnel smoke is ideal flow at the predicted lift; the wake behind a stall is a sketch, not CFD.
 
 Balance and roll come from a vortex lattice of the wing and a flat tail, checked against a textbook swept wing and a separate program. The body is not modelled. The strength page counts spars only, with handbook strengths, and does not check joints, webs or flutter. **It helps you choose a spar. It does not prove that a wing is safe:** load the real one before you fly it hard.
 
