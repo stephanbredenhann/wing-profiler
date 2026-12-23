@@ -28,7 +28,7 @@ public static class PartMaker
         return xa + (xb - xa) * t - r.LeX;
     }
 
-    static bool Covers(Project p, double from, double to, double y) => y >= p.HalfSpan * from / 100 - 0.01 && y <= p.HalfSpan * to / 100 + 0.01;
+    internal static bool Covers(Project p, double from, double to, double y) => y >= p.HalfSpan * from / 100 - 0.01 && y <= p.HalfSpan * to / 100 + 0.01;
 
     /// <summary>Slot width for a stick that crosses the rib at an angle: it needs room for its slant through the rib's thickness.</summary>
     static double SlotWidth(Project p, Spar s, Station r)
@@ -64,6 +64,12 @@ public static class PartMaker
         return (parts, ribs.Select(r => r.Rib).ToList(), warn.Distinct().ToList());
     }
 
+    /// <summary>Thickness of the sheeting over a point of a rib.</summary>
+    internal static double Skin(Project p, Station r, double x, bool top) => p.Structure.Sheets.Where(h => Covers(p, h.From, h.To, r.Y) && h.Side != (top ? SheetSide.Bottom : SheetSide.Top) && x >= h.Start / 100 * r.Chord && x <= h.End / 100 * r.Chord).Select(h => h.Thickness).DefaultIfEmpty(0).Max();
+
+    /// <summary>Sheeting over a spar. Sheets often end halfway over a spar; the whole spar then sits under the sheet.</summary>
+    internal static double SkinOver(Project p, Station r, double x, double half, bool top) => new[] { x - Math.Max(0, half - 0.1), x, x + Math.Max(0, half - 0.1) }.Max(v => Skin(p, r, v, top));
+
     static (RibResult Rib, List<string> Warnings) Rib(Project p, Station r, string name, double board, bool half)
     {
         var s = p.Structure; var warn = new List<string>();
@@ -73,7 +79,7 @@ public static class PartMaker
         List<P[]> body = [outline];
         double c = r.Chord, slack = s.Clearance / 2;
         double topSkin(double x) => Skin(x, true); double bottomSkin(double x) => Skin(x, false);
-        double Skin(double x, bool top) => s.Sheets.Where(h => Covers(p, h.From, h.To, r.Y) && h.Side != (top ? SheetSide.Bottom : SheetSide.Top) && x >= h.Start / 100 * c && x <= h.End / 100 * c).Select(h => h.Thickness).DefaultIfEmpty(0).Max();
+        double Skin(double x, bool top) => PartMaker.Skin(p, r, x, top);
 
         // Sheeting: remove the band within the sheet's thickness of the covered stretch of surface. Working from the
         // surface curve itself, rather than clipping an offset outline, is what keeps the edge free of dents.
@@ -126,7 +132,7 @@ public static class PartMaker
         {
             double x = SparX(p, sp, r), w = SlotWidth(p, sp, r) / 2;
             if (x - w < 0 || x + w > c) { warn.Add($"{name}: a spar lies outside the rib."); continue; }
-            double top = Up(x) - topSkin(x), low = Low(x) + bottomSkin(x), mid = (top + low) / 2 + sp.Offset, depth = sp.Height + slack;
+            double top = Up(x) - SkinOver(p, r, x, w, true), low = Low(x) + SkinOver(p, r, x, w, false), mid = (top + low) / 2 + sp.Offset, depth = sp.Height + slack;
             if (top <= low) { warn.Add($"{name}: the sheeting leaves no wood at the spar near {x / c:P0} chord."); continue; }
             // Slots stand square to the building board even where the rib is twisted, so the spar is not wrung.
             P[] Square(double y0, double y1) => Geo.Rect(x - w, y0, x + w, y1).Select(q => q.Rotate(r.Twist, new(x, Math.Clamp(mid, low, top)))).ToArray();
@@ -156,7 +162,7 @@ public static class PartMaker
         cut = cut.Select(q => Geo.Area(q) < 0 ? q.Reverse().ToArray() : q).ToList();
         body = Geo.Subtract(body, cut);
 
-        if (s.Holes != HoleKind.None && !half) body = Geo.Subtract(body, Holes(s, Geo.Intersect(body, bare), outline, keep, c));
+        if (s.Holes != HoleKind.None) body = Geo.Subtract(body, Holes(s, Geo.Intersect(body, bare), outline, keep, c));
 
         var parts = new List<Part>();
         foreach (var (outer, holes) in Geo.Pieces(body).Where(q => Geo.Area(q.Outer) > 4).OrderBy(q => Geo.Bounds(q.Outer).X0))

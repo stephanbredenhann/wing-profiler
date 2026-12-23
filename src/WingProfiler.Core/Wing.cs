@@ -41,7 +41,13 @@ public sealed class Spar
     public bool Straight { get; set; } = true;
     /// <summary>For tubes and box holes: height above the mean line, mm.</summary>
     public double Offset { get; set; }
+    /// <summary>For the strength check only.</summary>
+    public Material Material { get; set; } = Material.Spruce;
+    /// <summary>Wall of a tube, mm. A solid rod is half the diameter.</summary>
+    public double Wall { get; set; } = 1;
 }
+
+public enum Material { Balsa, Basswood, Spruce, Plywood, Glass, Carbon, Aluminium }
 
 public enum SheetSide { Top, Bottom, Both }
 
@@ -119,6 +125,25 @@ public sealed class Flight
     public double Re(double chordMm, double? speed = null) => (speed ?? Speed) * chordMm / 1000 / Viscosity;
 }
 
+/// <summary>The rest of the model, for the simulations. A tail span of 0 means a flying wing.</summary>
+public sealed class Model
+{
+    public double TailSpan { get; set; } = 450;
+    public double TailChord { get; set; } = 110;
+    /// <summary>Tail leading edge behind the wing's root leading edge, mm.</summary>
+    public double TailBack { get; set; } = 650;
+    public double AileronThrow { get; set; } = 15;
+    public double DesignG { get; set; } = 4;
+    public double LaunchSpeed { get; set; } = 9;
+    public double LaunchAngle { get; set; }
+    public double LaunchHeight { get; set; } = 1.8;
+    public double BatteryWh { get; set; } = 24;
+    /// <summary>Electrical power at full throttle, W. 0 = no motor.</summary>
+    public double MotorW { get; set; } = 200;
+    /// <summary>Battery to thrust, percent.</summary>
+    public double Efficiency { get; set; } = 50;
+}
+
 /// <summary>The wing at one rib or section.</summary>
 public sealed record Station(double Y, double Chord, double LeX, double Twist, Airfoil Foil)
 {
@@ -138,6 +163,7 @@ public sealed class Project
     public List<Section> Sections { get; set; } = [];
     public Structure Structure { get; set; } = new();
     public Flight Flight { get; set; } = new();
+    public Model Model { get; set; } = new();
     public SectionGoal Goal { get; set; } = new();
     public Router Router { get; set; } = new();
     public HotWire HotWire { get; set; } = new();
@@ -152,7 +178,7 @@ public sealed class Project
     public static Project FromJson(string json)
     {
         var p = JsonSerializer.Deserialize<Project>(json, Json) ?? throw new FormatException("The project file is empty.");
-        if (p.Sections == null || p.Sections.Any(s => s?.Airfoil == null) || p.Airfoils == null || p.Structure is not { Spars: not null, Sheets: not null, Surfaces: not null } || p.Flight == null || p.Goal == null || p.Router == null || p.HotWire?.Axes == null)
+        if (p.Sections == null || p.Sections.Any(s => s?.Airfoil == null) || p.Airfoils == null || p.Structure is not { Spars: not null, Sheets: not null, Surfaces: not null } || p.Flight == null || p.Model == null || p.Goal == null || p.Router == null || p.HotWire?.Axes == null)
             throw new FormatException("The project file is damaged: a part of it is missing.");
         if (p.Version > 1) throw new FormatException("This project was saved by a newer version of Wing Profiler.");
         if (p.Sections.Count < 2) throw new FormatException("The project has fewer than two wing sections.");
