@@ -307,6 +307,7 @@ public class CamTests
         string Err(Action<Project> f) { var p = Project.New(); f(p); return string.Join("|", HotWireCam.Generate(p, 1, false).Check.Errors); }
         Assert.Equal("", Err(_ => { }));
         Assert.Contains("travel", Err(p => p.HotWire.TravelX = 150)); Assert.Contains("too thin", Err(p => p.HotWire.BlockThickness = 15));
+        Assert.Contains("breaks through", Err(p => p.Structure.Spars = [new() { Kind = SparKind.Tube, Width = 14, Root = 60, Tip = 60 }])); Assert.Contains("slots meet", Err(p => p.Structure.Spars = [new() { Width = 5, Height = 7 }]));
         Assert.Contains("between the towers", Err(p => p.HotWire.Towers = 300)); Assert.Contains("Axis", Err(p => p.HotWire.Axes = "XXYZ"));
         Assert.Contains("backwards", Err(p => { p.Sections[2].Chord = 40; p.Sections[2].LeX = 80; p.HotWire.Towers = 1400; p.Structure.Spars.Clear(); }));
         Assert.Contains("cross", Err(p => p.Structure.Spars = [new() { Root = 30, Tip = 60 }, new() { Root = 60, Tip = 30 }]));

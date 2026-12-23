@@ -209,6 +209,7 @@ public static class HotWireCam
                 }
                 else
                 {
+                    if (q.Kind == SparKind.TopAndBottom && upper && Y(top, x) - Y(low, x) - 2 * q.Height - p.Structure.Clearance is var web && web < 2) { if (web < 0.5) { chk.Errors.Add($"The top and bottom spar slots meet at the {(inboard ? "inboard" : "outboard")} end."); return; } chk.Warnings.Add($"Only {web:0.0} mm of foam is left between the spar slots at the {(inboard ? "inboard" : "outboard")} end."); }
                     double d = (upper ? -1 : 1) * (q.Height + p.Structure.Clearance / 2), y = Y(s, x);
                     line.Add(World(new(x - dir * w, y + d))); line.Add(World(new(x + dir * w, y + d)));
                     at = x + dir * w; line.Add(World(new(at, Y(s, at))));
@@ -232,6 +233,12 @@ public static class HotWireCam
         Side(top, true);
         if (x0 > 0) line.Add(World(new(x0, Y(low, x0)))); // square front face for a wooden leading edge
         Side(low, false);
+        string end = inboard ? "inboard" : "outboard";
+        foreach (var (_, ctr, rad) in tubes)
+        {
+            double skin = Geo.Distance(ctr, line) - rad;
+            if (skin < 0.3) chk.Errors.Add($"The tube hole breaks through the surface at the {end} end."); else if (skin < 1.5) chk.Warnings.Add($"Only {skin:0.0} mm of foam is left beside the tube at the {end} end.");
+        }
         // Cut up the back face as well, or the core stays joined to the waste behind it.
         double Gap(Station q) => q.Foil.Stats.TeGap * q.Chord;
         if (line.Count > 0 && (m.CutTe > 0 || Math.Min(Gap(ra), Gap(rb)) > 0.5)) line.Add(line[0]);

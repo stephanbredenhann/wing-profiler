@@ -12,6 +12,8 @@ Design a model-aircraft wing, see how it will fly, and cut it. One free program 
 
 **Tunnel.** Moving smoke, pressure, boundary layer, transition and separation at any angle and speed.
 
+![Smoke and pressure around a section at 4 degrees](docs/tunnel.png)
+
 **Wing.** Any number of sections with sweep, twist and dihedral, or a true ellipse. Gives stall speed, where the stall starts, glide, sink rate and balance point.
 
 **Structure.** Ribs with strip, tube, box, slotted or full-height spars, sheeting, leading and trailing edges, lightening holes, ailerons, half ribs, nose gauges, and building tabs that hold the washout on a flat board. A spar can stay one straight stick across a cranked wing.
