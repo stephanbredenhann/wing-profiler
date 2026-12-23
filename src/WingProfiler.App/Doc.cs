@@ -37,7 +37,9 @@ public sealed class Settings
     /// <summary>Tool, speed, power and gap last used with each cutter.</summary>
     public Dictionary<CutterKind, double[]> Cutters { get; set; } = [];
 
-    static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create), "wing-profiler");
+    /// <summary>Tests use a folder of their own, never the user's.</summary>
+    internal static string? TestDir;
+    static string Dir => TestDir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create), "wing-profiler");
     public static string AirfoilDir => Path.Combine(Dir, "airfoils");
     static string FilePath => Path.Combine(Dir, "settings.json");
 
@@ -66,6 +68,8 @@ public static class Doc
     /// <summary>Raised after any edit. True means the project was replaced, so forms must be rebuilt.</summary>
     public static event Action<bool>? Changed;
     public static event Action? FoilChanged;
+    /// <summary>The program has one window for its whole life. Tests open several, and an old one must not answer.</summary>
+    internal static void ForgetWindows() { Changed = null; FoilChanged = null; }
 
     static readonly Stack<string> Undone = new();
     static readonly List<string> History = [];

@@ -10,11 +10,15 @@ using WingProfiler.Core;
 namespace WingProfiler.Tests;
 
 /// <summary>Drives the real window without a screen. Set WING_SHOTS to a folder to keep a picture of every page.</summary>
-public class UiTests
+public class UiTests : IClassFixture<UiTests.Screen>
 {
+    /// <summary>One interface thread for all tests here, as in the program. Avalonia keeps some state between windows and refuses to share it across threads.</summary>
+    public sealed class Screen : IDisposable { internal readonly HeadlessUnitTestSession Session = HeadlessUnitTestSession.StartNew(typeof(Entry)); public void Dispose() => Session.Dispose(); }
+    readonly HeadlessUnitTestSession session;
+    public UiTests(Screen s) { session = s.Session; Settings.TestDir = Home; Doc.ForgetWindows(); }
     sealed class Entry { public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App.App>().UseSkia().WithInterFont().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }); }
 
-    static UiTests() => Environment.SetEnvironmentVariable("XDG_CONFIG_HOME", Path.Combine(Path.GetTempPath(), "wing-profiler-tests")); // never the user's own settings
+    static readonly string Home = Path.Combine(Path.GetTempPath(), $"wing-profiler-tests-{Environment.ProcessId}");
 
     static async Task Settle()
     {
@@ -42,7 +46,6 @@ public class UiTests
     [Fact]
     public async Task Every_page_works()
     {
-        using var session = HeadlessUnitTestSession.StartNew(typeof(Entry));
         await session.Dispatch(async () =>
         {
             Doc.Settings = new(); var w = new MainWindow(); w.Show(); await Shot(w, "1-airfoil");
@@ -82,7 +85,6 @@ public class UiTests
     [Fact]
     public async Task Everything_has_a_tooltip()
     {
-        using var session = HeadlessUnitTestSession.StartNew(typeof(Entry));
         await session.Dispatch(async () =>
         {
             Doc.Settings = new(); Doc.Replace(Project.New(), null); var s = Doc.Project.Structure; s.Surfaces.Add(new()); s.HalfRibs = s.Gauges = true; s.Spars.Add(new() { Kind = SparKind.Tube, Width = 8, Root = 60, Tip = 60 }); s.Spars.Add(new() { Kind = SparKind.SlottedWeb, Width = 2, Root = 50, Tip = 50 }); s.Special.Add(new()); s.Spars[0].ShearWeb = 1.5; Doc.Commit();
@@ -113,7 +115,7 @@ public class UiTests
     [Fact]
     public async Task All_gcode_is_saved_at_once()
     {
-        using var session = HeadlessUnitTestSession.StartNew(typeof(Entry)); var dir = Directory.CreateTempSubdirectory("wing-all").FullName; var was = Files.PickFolder;
+        var dir = Directory.CreateTempSubdirectory("wing-all").FullName; var was = Files.PickFolder;
         try
         {
             await session.Dispatch(async () =>
@@ -138,7 +140,6 @@ public class UiTests
     [Fact]
     public async Task Presets_and_links_between_pages()
     {
-        using var session = HeadlessUnitTestSession.StartNew(typeof(Entry));
         await session.Dispatch(async () =>
         {
             Doc.Settings = new(); Doc.Replace(Project.New(), null); var w = new MainWindow(); w.Show(); w.Go(5); await Settle();
@@ -151,7 +152,7 @@ public class UiTests
 
             w.Go(2); await Settle(); ClickAt(w, w.GetVisualDescendants().OfType<App.Controls.Chart>().First(c => c.Title == "Lift at the stall"), 0.6); await Shot(w, "7-stall"); Press(w, "Open in Tunnel"); await Settle(); Assert.Contains(w.GetVisualDescendants().OfType<RadioButton>(), b => b.Content as string == "Tunnel" && b.IsChecked == true); await Shot(w, "7-tunnel");
             w.Go(3); await Settle(); var rib = w.GetVisualDescendants().OfType<App.Controls.Drawing>().First(); for (double x = 0.05; x < 1; x += 0.02) { ClickAt(w, rib, x); if (Marked(w) is { } m && m.StartsWith("Spar")) break; } Assert.StartsWith("Spar", Marked(w)); await Shot(w, "7-rib");
-            Directory.Delete(Path.Combine(Path.GetTempPath(), "wing-profiler-tests"), true); Doc.Settings = new(); Doc.Replace(Project.New(), null); w.Close(); return true;
+            Directory.Delete(Home, true); Doc.Settings = new(); Doc.Replace(Project.New(), null); w.Close(); return true;
         }, CancellationToken.None);
         static string? Marked(Window w) => w.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Classes.Contains("card") && b.BorderThickness.Left == 2) is { } b ? b.GetVisualDescendants().OfType<TextBlock>().First().Text : null;
     }
@@ -159,7 +160,6 @@ public class UiTests
     [Fact]
     public async Task Inch_fields_take_fractions()
     {
-        using var session = HeadlessUnitTestSession.StartNew(typeof(Entry));
         await session.Dispatch(() =>
         {
             var was = Doc.Settings; Doc.Settings = new() { Inches = true }; double v = 0; var box = new NumberBox(() => v, x => v = x, Unit.Mm, -1000, 1000, 1); var w = new Window { Content = new StackPanel { Children = { box } } }; w.Show();
