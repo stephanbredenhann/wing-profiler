@@ -80,6 +80,9 @@ public sealed class AirfoilPage : IPage
     void ResetEdit() { var s = _base.Stats; _edit = (s.Thickness, s.ThicknessX, s.Camber, s.CamberX, s.TeGap, 0, 0.75); _saveAs = _base.Name; }
 
     public void LibraryLoaded() => Filter();
+    /// <summary>Shows a section under given conditions.</summary>
+    public void Show(LocalFlow q) { Doc.SetFoil(q.Station.Foil); (_re, _ncrit, _alpha) = (Math.Round(q.Re / 1000) * 1000, Doc.Project.Flight.NCrit, Math.Round(q.Alpha, 1)); Rebuild(); }
+
     public void Rebuild() { BuildLeft(); BuildRight(); Recalc(); }
 
     void BuildLeft()

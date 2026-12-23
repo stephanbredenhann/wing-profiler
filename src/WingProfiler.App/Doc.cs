@@ -1,14 +1,41 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Avalonia.Threading;
 using WingProfiler.Core;
 
 namespace WingProfiler.App;
+
+/// <summary>Named settings of a machine or a material, kept on this computer for every project.</summary>
+public sealed record Preset(string Group, string Name, JsonObject Values)
+{
+    /// <summary>Which settings belong to each kind of preset. A material for the laser is no use on the router, so those are kept apart.</summary>
+    static readonly Dictionary<string, string[]> Keys = new()
+    {
+        ["Cutter"] = ["Kind", "BedW", "BedH", "SafeZ", "Header", "Footer"], ["Wire cutter"] = ["Towers", "TravelX", "TravelY", "Axes", "FeedMode", "TravelFeed", "MaxFeed", "Header", "Footer"],
+        ["Laser"] = ["Tool", "Feed", "Power", "Passes", "EngraveFeed", "EngravePower", "SheetW", "SheetH", "Gap", "Margin"],
+        ["Router"] = ["Tool", "Feed", "Power", "Plunge", "PassDepth", "Overcut", "HoldTabs", "HoldTabWidth", "HoldTabHeight", "Dogbones", "SheetW", "SheetH", "Gap", "Margin"],
+        ["Foam"] = ["Feed", "Kerf", "KerfFeed", "KerfPower", "Heat", "WarmUp", "BlockThickness"],
+    };
+    public static Preset Of<T>(string group, string name, T from)
+    {
+        var all = JsonSerializer.SerializeToNode(from)!.AsObject(); return new(group, name, new(Keys[group].Select(k => KeyValuePair.Create(k, all[k]?.DeepClone()))));
+    }
+    /// <summary>The settings with this preset's values put in. Throws JsonException if the stored values make no sense.</summary>
+    public T On<T>(T to)
+    {
+        var all = JsonSerializer.SerializeToNode(to)!.AsObject(); foreach (var k in Keys[Group]) if (Values[k] is { } v) all[k] = v.DeepClone();
+        return all.Deserialize<T>()!;
+    }
+}
 
 public sealed class Settings
 {
     public bool Inches { get; set; }
     public string XfoilPath { get; set; } = "";
     public string LastProject { get; set; } = "";
+    public List<Preset> Presets { get; set; } = [];
+    /// <summary>Tool, speed, power and gap last used with each cutter.</summary>
+    public Dictionary<CutterKind, double[]> Cutters { get; set; } = [];
 
     static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create), "wing-profiler");
     public static string AirfoilDir => Path.Combine(Dir, "airfoils");
@@ -16,14 +43,14 @@ public sealed class Settings
 
     public static Settings Load()
     {
-        try { return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new(); }
+        try { return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) is { Presets: not null, Cutters: not null } s ? s : new(); }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return new(); }
     }
 
-    public void Save()
+    public bool Save()
     {
-        try { Directory.CreateDirectory(Dir); File.WriteAllText(FilePath, JsonSerializer.Serialize(this)); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // settings are a convenience; the app works without them
+        try { Directory.CreateDirectory(Dir); File.WriteAllText(FilePath, JsonSerializer.Serialize(this)); return true; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; } // settings are a convenience; the app works without them
     }
 }
 

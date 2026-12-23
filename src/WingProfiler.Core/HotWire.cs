@@ -67,7 +67,7 @@ public sealed record HotWireJob(string GCode, List<GMove> Moves, P[] NearCore, P
 /// <param name="Off">Largest distance from the design, mm.</param>
 public sealed record CoreShape(double At, double Off, P[] Want, P[] Cut);
 
-/// <summary>Drawing for setting up the machine, seen from above. Kind 0 is the machine, 1 the block, 2 the core, 3 a dimension.</summary>
+/// <summary>Drawing for setting up the machine, seen from above. Kind 0 is the machine, 1 the block, 2 the core, 3 a dimension, 4 the size on an upright one.</summary>
 public sealed record SetupDrawing(List<(P[] Line, int Kind)> Lines, List<(P At, string Text, double Align, int Kind)> Labels);
 
 public static class HotWireCam
@@ -213,11 +213,11 @@ public static class HotWireCam
         P[] Closed(params P[] q) => [.. q, q[0]]; Box n = Geo.Bounds(j.NearCore), f = Geo.Bounds(j.FarCore); string near = mirror ? "OUTER END" : "INNER END", far = mirror ? "INNER END" : "OUTER END";
         lines.Add(([new(0, step), new(0, -deep)], 0)); lines.Add(([new(h.Towers, step), new(h.Towers, -deep)], 0)); lines.Add(([new(0, 0), new(h.Towers, 0)], 0));
         lines.Add((Closed(new(z0, -b.X0), new(z1, -b.X0), new(z1, -b.X1), new(z0, -b.X1)), 1)); lines.Add((Closed(new(z0, -n.X0), new(z0, -n.X1), new(z1, -f.X1), new(z1, -f.X0)), 2));
-        void Size(P a, P c, string s) { var u = (c - a).Unit * (step * 0.35); lines.Add(([a, c], 3)); foreach (var (q, d) in new[] { (a, u), (c, u * -1) }) lines.Add(([q + d + d.Left * 0.4, q, q + d - d.Left * 0.4], 3)); text.Add((P.Lerp(a, c, 0.5), s, 0.5, 3)); }
+        void Size(P a, P c, string s) { var u = (c - a).Unit * (step * 0.35); lines.Add(([a, c], 3)); foreach (var (q, d) in new[] { (a, u), (c, u * -1) }) lines.Add(([q + d + d.Left * 0.4, q, q + d - d.Left * 0.4], 3)); text.Add(a.X == c.X ? (P.Lerp(a, c, 0.5) + new P(step * 0.4, 0), s, 0, 4) : (P.Lerp(a, c, 0.5), s, 0.5, 3)); }
         double low = -b.X1 - step; Size(new(0, low), new(z0, low), $"{z0:0.#} mm"); Size(new(z0, low), new(z1, low), $"{j.PanelLength:0.#} mm"); Size(new(z1, low), new(h.Towers, low), $"{h.Towers - z1:0.#} mm");
         double side = z1 + step * 0.8; Size(new(side, 0), new(side, -b.X0), $"{b.X0:0.#} mm"); Size(new(side, -b.X0), new(side, -b.X1), $"{b.W:0.#} mm");
-        text.Add((new(z0 + step * 0.4, -(n.X0 + n.X1) / 2), near, 0, 2)); text.Add((new(z1 - step * 0.4, -(f.X0 + f.X1) / 2), far, 1, 2));
-        text.Add((new((z0 + z1) / 2, -(n.X0 + f.X0) / 2 - step * 0.5), "TRAILING EDGE", 0.5, 2)); text.Add((new((z0 + z1) / 2, -(n.X1 + f.X1) / 2 + step * 0.5), "LEADING EDGE", 0.5, 2));
+        text.Add((new(z0 + step * 0.4, -(n.X0 * 0.65 + n.X1 * 0.35)), near, 0, 2)); text.Add((new(z1 - step * 0.4, -(f.X0 * 0.35 + f.X1 * 0.65)), far, 1, 2));
+        text.Add((new((z0 + z1) / 2, -(n.X0 + f.X0) / 2 - step), "TRAILING EDGE", 0.5, 2)); text.Add((new((z0 + z1) / 2, -(n.X1 + f.X1) / 2 + step), "LEADING EDGE", 0.5, 2));
         text.Add((new(0, step * 1.5), h.Axes[..2] + " tower", 0, 0)); text.Add((new(h.Towers, step * 1.5), h.Axes[2..] + " tower", 1, 0)); text.Add((new(h.Towers / 2, step * 0.6), "wire home", 0.5, 0));
         return new(lines, text);
     }
@@ -406,7 +406,7 @@ public static class HotWireCam
         }
         // Around a tight nose the two ends change speed within a few tenths of a millimetre, which leaves up to 0.1 mm with steep taper.
         if (worst > 0.1) chk.Errors.Add($"Replaying the file gives a core that is {worst:0.00} mm off.");
-        chk.Notes.Add($"Replayed {moves.Count} moves. Largest calculated difference from the wanted core at the block faces: {worst:0.000} mm. Wire sag and uneven heat are not included.");
+        chk.Notes.Add($"Replayed {moves.Count} moves. Largest calculated difference from the wanted core at the block faces: {worst:0.000} mm.");
     }
 
     /// <summary>Distance between the two equal cuts on either side of a test strip, mm.</summary>

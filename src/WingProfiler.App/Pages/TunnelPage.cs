@@ -39,6 +39,9 @@ public sealed class TunnelPage : IPage
         top.RequestAnimationFrame(_ => { if (_play && _smoke && _scene != null) { _phase = (_phase + 0.12) % 8; _view.InvalidateVisual(); } Tick(); });
     }
 
+    /// <summary>Sets the wind for one place on the wing.</summary>
+    public void Show(LocalFlow q) { (_speed, _chord) = (Math.Round(q.Speed, 1), Math.Round(q.Station.Chord, 1)); _alphaSlider.Value = q.Alpha; }
+
     public void Rebuild()
     {
         void Set(Action a) { a(); Update(); }

@@ -20,7 +20,7 @@ public sealed class MainWindow : Window
     {
         Title = "Wing Profiler"; Width = 1380; Height = 880; MinWidth = 860; MinHeight = 560; Icon = new(AssetLoader.Open(new("avares://wing-profiler/Assets/icon.png")));
         Files.Top = this; Files.Report = s => _status.Text = s;
-        var foil = new AirfoilPage(); _pages = [foil, new TunnelPage(() => foil.Current), new WingPage(), new StructurePage(), new SimPage(), new CutPage()];
+        var foil = new AirfoilPage(); var tunnel = new TunnelPage(() => foil.Current); _pages = [foil, tunnel, new WingPage { OpenSection = (q, wind) => { foil.Show(q); tunnel.Show(q); Go(wind ? 1 : 0); } }, new StructurePage(), new SimPage(), new CutPage()];
         _tabs = Names.Select((n, i) => { var b = new RadioButton { Content = n, GroupName = "nav", Classes = { "nav" }, IsChecked = i == 0 }; b.IsCheckedChanged += (_, _) => { if (b.IsChecked == true) Go(i); }; ToolTip.SetTip(b, $"{Tips.For("nav/" + n)} Ctrl+{i + 1}"); return b; }).ToArray();
         _undo = Ui.Button("Undo", Doc.Undo, "ghost", "Take back the last change. Ctrl+Z"); _redo = Ui.Button("Redo", Doc.Redo, "ghost", "Repeat a change you took back. Ctrl+Shift+Z"); Avalonia.Automation.AutomationProperties.SetName(_name, "Project name"); ToolTip.SetTip(_name, "The project's name. It is used in file names and on parts sheets.");
         _name.LostFocus += (_, _) => { if (!string.IsNullOrWhiteSpace(_name.Text)) Doc.Project.Name = _name.Text.Trim(); Doc.Commit(); }; _name.KeyDown += (_, e) => { if (e.Key == Key.Enter) Settle(); };

@@ -103,6 +103,7 @@ public sealed class SimPage : IPage
                 (say, good) = g.Problem != null ? (g.Problem, false) : g.Worst > 1 ? ($"The spar breaks before {m.DesignG:0.#} g.", false) : g.Worst > 0.67 ? ("It holds, with less than half again in reserve.", false) : ("It holds, with at least half again in reserve.", true);
                 facts.AddRange([("Bending at the root", $"{g.Moment[0]:0.00} N m"), ("Shear at the root", $"{g.Shear[0]:0.0} N")]);
                 if (double.IsFinite(g.Worst)) facts.AddRange([("Strength in use", $"{g.Worst:0%}"), ("Weakest at", $"{g.WorstAt:0%} span"), ("Breaks at about", $"{breaks:0.0} g"), ("Hard pull-up limit", breaks > 1 ? $"{s.StallSpeed * Math.Sqrt(breaks):0.0} m/s" : "none"), ("Tip bends up", Ui.Len(g.Bend[^1], 0))]);
+                var open = Doc.Project.Structure.Spars.Select((q, i) => (q, i)).Where(q => q.q.Kind == SparKind.TopAndBottom && q.q.ShearWeb <= 0).Select(q => $"{q.i + 1}").ToList(); if (open.Count > 0 && good) (say, good) = ($"It holds only with shear webs between the strips, and spar {string.Join(" and ", open)} has none. Add them on the Structure page.", false);
                 facts.Add(("5 m/s gust in cruise", $"{s.GustG(cruise, 5):0.0} g"));
                 note = "Spars only, with handbook strengths. Top and bottom strips are taken to work as one, which needs shear webs glued between them. Joints, sheeting and flutter are not checked. Test the real wing by loading it.";
                 List<P> Curve(double[] y) => g.Y.Zip(y, (a, b) => new P(a, double.IsFinite(b) ? b : double.NaN)).ToList();

@@ -12,6 +12,8 @@ public sealed record WingPoint(double Alpha, double CL, double CDi, double CDp, 
 /// <param name="Stall">The angle at which the first station reaches its section's stall, or the last point if none does.</param>
 public sealed record WingPolar(double[] Y, double[] Chord, IReadOnlyList<WingPoint> Points, WingPoint Stall)
 {
+    /// <summary>The points up to the stall, ending with it.</summary>
+    public IEnumerable<WingPoint> Flying => Points.TakeWhile(q => q.Alpha < Stall.Alpha - 1e-9).Append(Stall);
     public double StallAt => Y[Array.IndexOf(Stall.Left, Stall.Left.Min())];
     public double Efficiency(double ar) => Points.MinBy(p => Math.Abs(p.CL - 0.6)) is { CDi: > 1e-9 } p ? p.CL * p.CL / (Math.PI * ar * p.CDi) : 1;
     public WingPoint AtCL(double cl)

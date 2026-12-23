@@ -22,7 +22,8 @@ public static class Look
     public static FormattedText Text(string s, double size = 11, IBrush? b = null, Typeface? f = null) => new(s, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, f ?? Sans, size, b ?? Ash);
 }
 
-public enum Unit { None, Mm, SmallMm, Deg, Percent, Fraction }
+/// <summary>Feed is a speed: mm/min or in/min.</summary>
+public enum Unit { None, Mm, SmallMm, Deg, Percent, Fraction, Feed }
 
 /// <summary>Number entry: type a value, or use the arrow keys (Shift = ten steps). Lengths follow the mm / inch setting.</summary>
 public sealed class NumberBox : TextBox
@@ -32,11 +33,11 @@ public sealed class NumberBox : TextBox
 
     public NumberBox(Func<double> get, Action<double> set, Unit unit, double min, double max, double step)
     {
-        bool inch = Doc.Settings.Inches && unit is Unit.Mm or Unit.SmallMm && Doc.Settings.Inches;
+        bool inch = Doc.Settings.Inches && unit is Unit.Mm or Unit.SmallMm or Unit.Feed && Doc.Settings.Inches;
         _k = inch ? 1 / 25.4 : unit == Unit.Fraction ? 100 : 1;
         (_get, _set, _min, _max) = (get, set, min, max);
-        _step = inch ? (unit == Unit.Mm ? 0.125 : 1 / 64.0) : step;
-        _digits = inch ? 4 : step >= 1 ? 1 : step >= 0.1 ? 2 : 3;
+        _step = inch ? (unit == Unit.Mm ? 0.125 : unit == Unit.Feed ? 0.5 : 1 / 64.0) : step;
+        _digits = inch ? unit == Unit.Feed ? 2 : 4 : step >= 1 ? 1 : step >= 0.1 ? 2 : 3;
         Classes.Add("num"); Show();
         LostFocus += (_, _) => Take(); GotFocus += (_, _) => SelectAll();
     }
@@ -90,19 +91,19 @@ public static class Ui
         return b;
     }
 
-    static string Suffix(Unit u) => u switch { Unit.Mm or Unit.SmallMm => Doc.Settings.Inches ? "in" : "mm", Unit.Deg => "°", Unit.Percent or Unit.Fraction => "%", _ => "" };
+    static string Suffix(Unit u) => u switch { Unit.Mm or Unit.SmallMm => Doc.Settings.Inches ? "in" : "mm", Unit.Feed => Doc.Settings.Inches ? "in/min" : "mm/min", Unit.Deg => "°", Unit.Percent or Unit.Fraction => "%", _ => "" };
 
     public static Control Number(string label, Func<double> get, Action<double> set, Unit unit = Unit.None, double min = 0, double max = 1e6, double step = 1, string? tip = null, string? suffix = null)
     {
         var box = new NumberBox(get, set, unit, min, max, step);
         Avalonia.Automation.AutomationProperties.SetName(box, label);
-        return Row(label, new Grid { ColumnDefinitions = new("*,37"), Children = { box, At(new TextBlock { Text = suffix ?? Suffix(unit), Margin = new(5, 0, 0, 0), FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Foreground = Look.Ash }, 1) } }, tip);
+        return Row(label, new Grid { ColumnDefinitions = new("*,48"), Children = { box, At(new TextBlock { Text = suffix ?? Suffix(unit), Margin = new(5, 0, 0, 0), FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Foreground = Look.Ash }, 1) } }, tip);
     }
 
     public static Control Row(string label, Control c, string? tip = null)
     {
         var l = Text(label, "label", TextWrapping.Wrap); l.Margin = new(0, 0, 8, 0);
-        var g = new Grid { ColumnDefinitions = new("*,136"), MinHeight = 30, Children = { l, At(c, 1) } };
+        var g = new Grid { ColumnDefinitions = new("*,146"), MinHeight = 30, Children = { l, At(c, 1) } };
         ToolTip.SetTip(g, tip ?? Tips.For(label));
         g.Background = Brushes.Transparent; // so the tooltip also shows between the label and the field
         return g;

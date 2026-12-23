@@ -25,6 +25,9 @@ public sealed class Chart : Control
     public bool Legend;
     /// <summary>Marked x position with a label, such as the operating point.</summary>
     public (double X, string Label)? Marker;
+    /// <summary>Called with the x value where the chart was clicked.</summary>
+    public Action<double>? Clicked;
+    Func<double, double>? _back;
     IReadOnlyList<Series> _series = []; APoint? _hover;
     public IReadOnlyList<Series> Series { get => _series; set { _series = value; InvalidateVisual(); } }
 
@@ -56,6 +59,7 @@ public sealed class Chart : Control
         if (YRange == null) { double m = (y1 - y0) * 0.06; y0 -= m; y1 += m; }
         APoint S(P p) => new(area.X + (p.X - x0) / (x1 - x0) * area.Width, area.Bottom - (p.Y - y0) / (y1 - y0) * area.Height);
 
+        _back = x => Math.Clamp(x0 + (x - area.X) / area.Width * (x1 - x0), x0, x1);
         foreach (var t in Ticks(y0, y1, Math.Max(2, (int)(area.Height / 38))))
         {
             double y = S(new(x0, t)).Y; ctx.DrawLine(new Pen(Math.Abs(t) < 1e-9 ? Look.Stone : Look.Grid), new(area.X, y), new(area.Right, y));
@@ -116,5 +120,6 @@ public sealed class Chart : Control
     }
 
     protected override void OnPointerMoved(PointerEventArgs e) { _hover = e.GetPosition(this); InvalidateVisual(); }
+    protected override void OnPointerPressed(PointerPressedEventArgs e) { if (Clicked != null && _back != null && _series.Count > 0) Clicked(_back(e.GetPosition(this).X)); }
     protected override void OnPointerExited(PointerEventArgs e) { _hover = null; InvalidateVisual(); }
 }

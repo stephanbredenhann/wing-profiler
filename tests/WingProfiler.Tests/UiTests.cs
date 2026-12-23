@@ -14,6 +14,8 @@ public class UiTests
 {
     sealed class Entry { public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App.App>().UseSkia().WithInterFont().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }); }
 
+    static UiTests() => Environment.SetEnvironmentVariable("XDG_CONFIG_HOME", Path.Combine(Path.GetTempPath(), "wing-profiler-tests")); // never the user's own settings
+
     static async Task Settle()
     {
         // Work is debounced by 15 ms, so look twice.
@@ -83,7 +85,7 @@ public class UiTests
         using var session = HeadlessUnitTestSession.StartNew(typeof(Entry));
         await session.Dispatch(async () =>
         {
-            Doc.Settings = new(); Doc.Replace(Project.New(), null); var s = Doc.Project.Structure; s.Surfaces.Add(new()); s.HalfRibs = s.Gauges = true; s.Spars.Add(new() { Kind = SparKind.Tube, Width = 8, Root = 60, Tip = 60 }); s.Spars.Add(new() { Kind = SparKind.SlottedWeb, Width = 2, Root = 50, Tip = 50 }); Doc.Commit();
+            Doc.Settings = new(); Doc.Replace(Project.New(), null); var s = Doc.Project.Structure; s.Surfaces.Add(new()); s.HalfRibs = s.Gauges = true; s.Spars.Add(new() { Kind = SparKind.Tube, Width = 8, Root = 60, Tip = 60 }); s.Spars.Add(new() { Kind = SparKind.SlottedWeb, Width = 2, Root = 50, Tip = 50 }); s.Special.Add(new()); s.Spars[0].ShearWeb = 1.5; Doc.Commit();
             var w = new MainWindow(); w.Show(); await Settle(); var bare = new SortedSet<string>(); int seen = 0;
             void Look(string where)
             {
@@ -95,12 +97,62 @@ public class UiTests
             }
             for (int page = 0; page < MainWindow.Names.Length; page++)
             {
-                w.Go(page); await Settle(); Look(MainWindow.Names[page]); var views = w.GetVisualDescendants().OfType<RadioButton>().Where(b => b.Classes.Contains("seg")).Select(b => b.Content as string).ToList();
+                w.Go(page); await Settle(); if (page == 2) { ClickAt(w, w.GetVisualDescendants().OfType<App.Controls.Chart>().First(c => c.Title == "Lift at the stall"), 0.5); await Settle(); } if (page == 5) { Pick(w, "Cut", 4); await Settle(); } Look(MainWindow.Names[page]); var views = w.GetVisualDescendants().OfType<RadioButton>().Where(b => b.Classes.Contains("seg")).Select(b => b.Content as string).ToList();
                 foreach (var v in views) { w.GetVisualDescendants().OfType<RadioButton>().First(b => b.Classes.Contains("seg") && b.Content as string == v).IsChecked = true; await Settle(); Look($"{MainWindow.Names[page]}, {v}"); }
                 if (page == 5) { Doc.Project.Router.Kind = CutterKind.Router; Doc.Commit(true); w.GetVisualDescendants().OfType<RadioButton>().First(b => b.Classes.Contains("seg")).IsChecked = true; await Settle(); Look("Cut, router"); }
             }
             Assert.True(seen > 300, $"only {seen} looked at"); Assert.True(bare.Count == 0, string.Join("\n", bare)); Doc.Replace(Project.New(), null); w.Close(); return true;
         }, CancellationToken.None);
+    }
+
+    static void ClickAt(Window w, Control c, double across) { var at = c.TranslatePoint(new(c.Bounds.Width * across, c.Bounds.Height / 2), w)!.Value; w.MouseDown(at, MouseButton.Left); w.MouseUp(at, MouseButton.Left); }
+    static void Pick(Window w, string label, int item) => w.GetVisualDescendants().OfType<ComboBox>().First(c => Avalonia.Automation.AutomationProperties.GetName(c) == label).SelectedIndex = item;
+    static void Press(Window w, string start) => w.GetVisualDescendants().OfType<Button>().First(b => (b.Content as string)?.StartsWith(start) == true && b.IsEffectivelyEnabled).RaiseEvent(new(Button.ClickEvent));
+
+    /// <summary>One press saves every sheet, or every foam core for both wing halves, and says what it leaves out.</summary>
+    [Fact]
+    public async Task All_gcode_is_saved_at_once()
+    {
+        using var session = HeadlessUnitTestSession.StartNew(typeof(Entry)); var dir = Directory.CreateTempSubdirectory("wing-all").FullName; var was = Files.PickFolder;
+        try
+        {
+            await session.Dispatch(async () =>
+            {
+                Doc.Settings = new(); Doc.Replace(Project.New(), null); Doc.Project.Structure.Special.Add(new() { Ribs = "R1-R2" }); Doc.Project.Structure.Spars[0].ShearWeb = 1.5; Doc.Commit(true); Files.PickFolder = () => Task.FromResult<string?>(dir);
+                var w = new MainWindow(); w.Show(); w.Go(5); await Shot(w, "7-parts"); Press(w, "Save all G-code"); await Settle();
+                var files = Directory.GetFiles(dir).Select(Path.GetFileName).Order().ToList(); Assert.Contains(files, f => f!.EndsWith("3 mm plywood.nc")); Assert.Contains(files, f => f!.EndsWith("1.5 mm.nc")); Assert.Contains(files, f => f!.EndsWith(" 2 mm.nc")); Assert.Equal(files.Count, files.Select(f => f!.Split(' ')[^3]).Count());
+                Assert.All(Directory.GetFiles(dir), f => { var m = GCode.Read(File.ReadAllText(f), "XYZ", FeedMode.XyDistance); Assert.True(m.Count > 20); Assert.EndsWith("M2", File.ReadAllText(f).TrimEnd()); });
+
+                // Parts that do not fit are named first, and nothing is written until that is accepted.
+                foreach (var f in Directory.GetFiles(dir)) File.Delete(f); Doc.Project.Router.SheetH = 60; Doc.Commit(true); await Settle(); Press(w, "Save all G-code"); await Settle(); var ask = w.OwnedWindows.Single(); Assert.Empty(Directory.GetFiles(dir));
+                Assert.Contains(ask.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains("B1 x2") == true); await Shot(w, "7-missing"); Press(ask, "Save the other"); await Settle(); Assert.NotEmpty(Directory.GetFiles(dir)); Assert.Empty(w.OwnedWindows);
+
+                foreach (var f in Directory.GetFiles(dir)) File.Delete(f); Doc.Project.Router.SheetH = 100; Doc.Project.HotWire.Cuts = "200"; Doc.Commit(true); await Settle(); Click(w, "Foam, hot wire"); await Settle(); Press(w, "Save all G-code"); await Settle();
+                for (int i = 0; i < 100 && Directory.GetFiles(dir).Length < 6; i++) await Task.Delay(50); await Settle(); Assert.Equal(6, Directory.GetFiles(dir).Length); await Shot(w, "7-foam"); w.GetVisualDescendants().OfType<RadioButton>().First(b => b.Content as string == "Shape error").IsChecked = true; await Shot(w, "7-shape");
+                Doc.Replace(Project.New(), null); w.Close(); return true;
+            }, CancellationToken.None);
+        }
+        finally { Files.PickFolder = was; Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public async Task Presets_and_links_between_pages()
+    {
+        using var session = HeadlessUnitTestSession.StartNew(typeof(Entry));
+        await session.Dispatch(async () =>
+        {
+            Doc.Settings = new(); Doc.Replace(Project.New(), null); var w = new MainWindow(); w.Show(); w.Go(5); await Settle();
+            Doc.Project.Router.Feed = 432; Doc.Commit(); Pick(w, "Cutter", 1); Assert.Equal(1.5, Doc.Project.Router.Tool); Doc.Project.Router.Tool = 2; Doc.Commit(); await Settle(); Pick(w, "Cutter", 0); Assert.Equal(432, Doc.Project.Router.Feed); await Settle(); Pick(w, "Cutter", 1); Assert.Equal(2, Doc.Project.Router.Tool); await Settle(); Pick(w, "Cutter", 0); await Settle();
+            Press(w, "Save as preset"); await Settle(); Press(w, "Save as preset"); await Settle(); foreach (var d in w.OwnedWindows.ToList()) d.Close(); await Settle(); Assert.Empty(Doc.Settings.Presets); // cancelled
+            Doc.Settings.Presets.Add(Preset.Of("Laser", "Balsa 2 mm", Doc.Project.Router)); Doc.Settings.Save(); Doc.Settings = Settings.Load(); Assert.Single(Doc.Settings.Presets); w.Go(4); w.Go(5); await Settle();
+            var pick = w.GetVisualDescendants().OfType<ComboBox>().First(c => Avalonia.Automation.AutomationProperties.GetName(c) == "Material preset"); Assert.Equal(1, pick.SelectedIndex); Doc.Project.Router.Feed = 99; double bed = Doc.Project.Router.BedW = 777; Doc.Commit(); await Settle(); Assert.Equal(0, pick.SelectedIndex);
+            pick.SelectedIndex = 1; await Settle(); Assert.Equal(432, Doc.Project.Router.Feed); Assert.Equal(bed, Doc.Project.Router.BedW); // a material leaves the machine alone
+
+            w.Go(2); await Settle(); ClickAt(w, w.GetVisualDescendants().OfType<App.Controls.Chart>().First(c => c.Title == "Lift at the stall"), 0.6); await Shot(w, "7-stall"); Press(w, "Open in Tunnel"); await Settle(); Assert.Contains(w.GetVisualDescendants().OfType<RadioButton>(), b => b.Content as string == "Tunnel" && b.IsChecked == true); await Shot(w, "7-tunnel");
+            w.Go(3); await Settle(); var rib = w.GetVisualDescendants().OfType<App.Controls.Drawing>().First(); for (double x = 0.05; x < 1; x += 0.02) { ClickAt(w, rib, x); if (Marked(w) is { } m && m.StartsWith("Spar")) break; } Assert.StartsWith("Spar", Marked(w)); await Shot(w, "7-rib");
+            Directory.Delete(Path.Combine(Path.GetTempPath(), "wing-profiler-tests"), true); Doc.Settings = new(); Doc.Replace(Project.New(), null); w.Close(); return true;
+        }, CancellationToken.None);
+        static string? Marked(Window w) => w.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Classes.Contains("card") && b.BorderThickness.Left == 2) is { } b ? b.GetVisualDescendants().OfType<TextBlock>().First().Text : null;
     }
 
     [Fact]
@@ -124,5 +176,13 @@ public class UiTests
         var file = Path.GetTempFileName();
         try { var part = new Part("A", Geo.Rect(0, 0, 500, 120), [], [], 2); Assert.Equal(2, Pdf.Tiled(file, [new(part, 0, default, false)], "test", false)); Assert.StartsWith("%PDF", File.ReadAllText(file)); }
         finally { File.Delete(file); }
+    }
+
+    [Fact]
+    public void Setup_sheet_is_one_page()
+    {
+        var dir = Environment.GetEnvironmentVariable("WING_SHOTS") is { Length: > 0 } d ? d : Path.GetTempPath(); var file = Path.Combine(dir, "setup-sheet.pdf"); var p = Project.New(); var j = HotWireCam.Generate(p, 1, true);
+        try { Pdf.Setup(file, HotWireCam.Setup(p, j, true), "Trainer core 2, outer end at tower", [("Foam block, length x span x height", "209 mm x 350 mm x 50 mm"), ("Cutting speed", "300 mm/min")], ["The trailing edge faces wire home."], false); Assert.Single(System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(file, System.Text.Encoding.Latin1), @"/Type\s*/Page\b")); }
+        finally { if (dir == Path.GetTempPath()) File.Delete(file); }
     }
 }

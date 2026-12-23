@@ -79,11 +79,11 @@ public static class PartMaker
         double Thick(RibResult r) => Rule(r.Name) is { } q ? Math.Max(0.1, q.Thickness) : st.RibThickness;
         var full = ribs.Take(stations.Count).Select(r => (At: r.Rib.Station, Thick: Thick(r.Rib))).ToList(); var halves = ribs.Skip(stations.Count).Select(r => (At: r.Rib.Station, Thick: Thick(r.Rib))).ToList();
         foreach (var s in st.Spars.Where(s => s.Kind == SparKind.SlottedWeb)) parts.Add(Web(p, s, [.. full, .. halves.Where(r => SparX(p, s, r.At) - SlotWidth(p, s, r.At) / 2 < r.At.Chord * st.HalfRibEnd / 100)], $"W{++w}")); // half ribs that reach a web need their slot in it too
-        int bay = 0;
+        int bay = 0; // B for bay: S looks the same as 5 when engraved
         foreach (var s in st.Spars.Where(s => s.Kind == SparKind.TopAndBottom && s.ShearWeb > 0))
         {
             if (s.ShearWeb > s.Width) warn.Add("The shear webs are thicker than the spar strips are wide.");
-            foreach (var (a, b) in full.Zip(full.Skip(1))) if (Covers(p, s.From, s.To, a.At.Y) && Covers(p, s.From, s.To, b.At.Y)) { bay++; if (ShearWeb(p, s, a, b, $"S{bay}") is { } web) parts.Add(web); else warn.Add($"There is no room for shear web S{bay}."); }
+            foreach (var (a, b) in full.Zip(full.Skip(1))) if (Covers(p, s.From, s.To, a.At.Y) && Covers(p, s.From, s.To, b.At.Y)) { bay++; if (ShearWeb(p, s, a, b, $"B{bay}") is { } web) parts.Add(web); else warn.Add($"There is no room for shear web B{bay}."); }
         }
         if (st.Gauges) parts.AddRange([Gauge(stations[0], "Nose gauge root", st.RibThickness), Gauge(stations[^1], "Nose gauge tip", st.RibThickness)]);
         return (parts, ribs.Select(r => r.Rib).ToList(), warn.Distinct().ToList());

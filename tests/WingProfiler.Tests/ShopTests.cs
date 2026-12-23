@@ -20,10 +20,10 @@ public class ShopTests
     [Fact]
     public void Shear_webs_fill_every_bay_between_the_strips()
     {
-        var p = Project.New(); p.Structure.Sheets.Clear(); p.Structure.Spars[0].ShearWeb = 1.5; p.Structure.Spars[0].Straight = false; var webs = PartMaker.Build(p).Parts.Where(q => q.Name[0] == 'S').ToList(); Assert.Equal(p.RibPositions().Count - 1, webs.Count);
+        var p = Project.New(); p.Structure.Sheets.Clear(); p.Structure.Spars[0].ShearWeb = 1.5; p.Structure.Spars[0].Straight = false; var webs = PartMaker.Build(p).Parts.Where(q => q.Name[0] == 'B').ToList(); Assert.Equal(p.RibPositions().Count - 1, webs.Count);
         var b = webs[0].Bounds; Assert.Equal(400 / 6.0 - 2 - 0.1, b.H, 0.05); Assert.Equal(1.5, webs[0].Thickness); // on its side: the bay runs up the sheet
         var o = p.At(0).Outline(); Assert.Equal(Airfoil.Side(o, 60, true) - Airfoil.Side(o, 60, false) - 2 * 3 - 0.1, b.W, 0.05); Assert.True(webs[^1].Bounds.W < b.W);
-        p.Structure.Spars[0].To = 50; Assert.True(PartMaker.Build(p).Parts.Count(q => q.Name[0] == 'S') < webs.Count);
+        p.Structure.Spars[0].To = 50; Assert.True(PartMaker.Build(p).Parts.Count(q => q.Name[0] == 'B') < webs.Count);
     }
 
     [Fact]

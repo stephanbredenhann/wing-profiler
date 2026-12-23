@@ -7,6 +7,24 @@ public static class Pdf
 {
     const float Mm = 72f / 25.4f;
 
+    /// <summary>One page for beside the machine: the drawing, scaled to fit, over a list of settings.</summary>
+    public static void Setup(string file, SetupDrawing d, string title, IReadOnlyList<(string Name, string Value)> facts, IReadOnlyList<string> notes, bool letter)
+    {
+        using var ms = new MemoryStream();
+        using (var doc = SKDocument.CreatePdf(ms, new SKDocumentPdfMetadata { Title = title, Creator = "Wing Profiler" }))
+        {
+            var (pw, ph) = letter ? (215.9f, 279.4f) : (210f, 297f); using var c = doc.BeginPage(pw * Mm, ph * Mm); c.Scale(Mm); const float edge = 15;
+            using var ink = new SKPaint { IsAntialias = true, Color = SKColors.Black }; using var face = SKTypeface.FromFamilyName(null, SKFontStyle.Bold); using var big = new SKFont(face, 6); using var text = new SKFont(SKTypeface.Default, 4); using var small = new SKFont(SKTypeface.Default, 3);
+            c.DrawText(title, edge, 22, big, ink); var b = Geo.Bounds(d.Lines.SelectMany(l => l.Line).Concat(d.Labels.Select(l => l.At))); double k = Math.Min((pw - 2 * edge) / b.W, 120 / b.H), left = (pw - b.W * k) / 2; SKPoint S(P q) => new((float)(left + (q.X - b.X0) * k), (float)(32 + (b.Y1 - q.Y) * k));
+            foreach (var (line, kind) in d.Lines) { using var pen = new SKPaint { Style = SKPaintStyle.Stroke, IsAntialias = true, Color = SKColors.Black, StrokeWidth = kind switch { 0 => 0.6f, 2 => 0.45f, _ => 0.2f } }; for (int i = 1; i < line.Length; i++) c.DrawLine(S(line[i - 1]), S(line[i]), pen); }
+            foreach (var (at, s, align, _) in d.Labels) { var q = S(at); c.DrawText(s, q.X - (float)align * small.MeasureText(s), q.Y - 0.8f, small, ink); }
+            float y = 32 + (float)(b.H * k) + 14; foreach (var (n, v) in facts) { c.DrawText(n, edge, y, text, ink); c.DrawText(v, edge + 75, y, text, ink); y += 6.5f; }
+            y += 4; foreach (var n in notes) { c.DrawText(n, edge, y, small, ink); y += 5; }
+            doc.EndPage(); doc.Close();
+        }
+        File.WriteAllBytes(file, ms.ToArray());
+    }
+
     /// <summary>
     /// Full-size drawing cut into A4 (or US Letter) pages. Pages overlap by 10 mm and carry crosses to line them up,
     /// a page number such as B2, and a 100 mm line to check that the printer did not rescale.
