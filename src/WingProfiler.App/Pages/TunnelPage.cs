@@ -29,7 +29,7 @@ public sealed class TunnelPage : IPage
         _alphaSlider = new Slider { Minimum = -10, Maximum = 18, Value = _alpha, TickFrequency = 1, SmallChange = 0.5 };
         Avalonia.Automation.AutomationProperties.SetName(_alphaSlider, "Angle of attack");
         _alphaSlider.PropertyChanged += (_, e) => { if (e.Property == Avalonia.Controls.Primitives.RangeBase.ValueProperty) { _alpha = Math.Round(_alphaSlider.Value * 4) / 4; Update(); } };
-        View = new Grid { Margin = new(16, 12, 4, 0), ColumnDefinitions = new("*,300"), Children = { Ui.Sheet(_view).With(c => c.Margin = new(0, 0, 12, 12)), Ui.At(Ui.Scroll(_right), 1) } };
+        View = Ui.Page(null, Ui.Sheet(_view), Ui.Scroll(_right));
         View.AttachedToVisualTree += (_, _) => { _visible = true; Tick(); }; View.DetachedFromVisualTree += (_, _) => _visible = false;
     }
 

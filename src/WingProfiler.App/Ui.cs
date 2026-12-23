@@ -157,11 +157,19 @@ public static class Ui
 
     public static T At<T>(T c, int col = 0, int row = 0) where T : Control { Grid.SetColumn(c, col); Grid.SetRow(c, row); return c; }
 
-    /// <summary>The three-column page frame: inputs, drawing, results.</summary>
-    public static Grid Page(Control left, Control centre, Control right, double l = 312, double r = 300)
+    /// <summary>The page frame: inputs, drawing, results. Half a screen is too narrow for three columns, so there the results go under the drawing.</summary>
+    public static Grid Page(Control? left, Control centre, Control right)
     {
-        centre.Margin = new(0, 0, 12, 12);
-        return new Grid { Margin = new(16, 12, 4, 0), ColumnDefinitions = [new(l, GridUnitType.Pixel), new(1, GridUnitType.Star), new(r, GridUnitType.Pixel)], Children = { left, At(centre, 1), At(right, 2) } };
+        centre.Margin = new(0, 0, 12, 12); var g = new Grid { Margin = new(16, 12, 4, 0), Children = { centre, right } }; if (left != null) g.Children.Insert(0, left); // first, so Tab starts there
+        bool? was = null;
+        g.SizeChanged += (_, e) => Arrange(e.NewSize.Width < 1060); Arrange(false);
+        return g;
+        void Arrange(bool narrow)
+        {
+            if (narrow == was) return; was = narrow; double l = left == null ? 0 : narrow ? 300 : 312;
+            g.ColumnDefinitions = [new(l, GridUnitType.Pixel), new(1, GridUnitType.Star), new(narrow ? 0 : 300, GridUnitType.Pixel)]; g.RowDefinitions = narrow ? [new(3, GridUnitType.Star), new(2, GridUnitType.Star)] : [new(1, GridUnitType.Star)];
+            At(centre, 1); if (narrow) At(right, 1, 1); else At(right, 2); if (left != null) Grid.SetRowSpan(left, narrow ? 2 : 1);
+        }
     }
 
     /// <summary>One-of-many choice shown as text tabs.</summary>

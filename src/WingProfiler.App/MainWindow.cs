@@ -18,7 +18,7 @@ public sealed class MainWindow : Window
 
     public MainWindow()
     {
-        Title = "Wing Profiler"; Width = 1380; Height = 880; MinWidth = 1080; MinHeight = 660; Icon = new(AssetLoader.Open(new("avares://wing-profiler/Assets/icon.png")));
+        Title = "Wing Profiler"; Width = 1380; Height = 880; MinWidth = 860; MinHeight = 560; Icon = new(AssetLoader.Open(new("avares://wing-profiler/Assets/icon.png")));
         Files.Top = this; Files.Report = s => _status.Text = s;
         var foil = new AirfoilPage(); _pages = [foil, new TunnelPage(() => foil.Current), new WingPage(), new StructurePage(), new CutPage()];
         _tabs = Names.Select((n, i) => { var b = new RadioButton { Content = n, GroupName = "nav", Classes = { "nav" }, IsChecked = i == 0 }; b.IsCheckedChanged += (_, _) => { if (b.IsChecked == true) Go(i); }; return b; }).ToArray();
@@ -30,6 +30,7 @@ public sealed class MainWindow : Window
         var right = Ui.Line(_name, units, _undo, _redo, Ui.Button("New", New, "ghost", "Ctrl+N"), Ui.Button("Open", Open, "", "Ctrl+O"), Ui.Button("Save", () => _ = Save(false), "primary", "Ctrl+S")); right.Spacing = 4; right.VerticalAlignment = VerticalAlignment.Center;
         var nav = Ui.Line(_tabs); nav.Spacing = 0; nav.HorizontalAlignment = HorizontalAlignment.Left; nav.Margin = new(28, 0, 0, 0);
         var top = new Border { Height = 52, Padding = new(20, 0), BorderBrush = Look.Grid, BorderThickness = new(0, 0, 0, 1), Child = new Grid { ColumnDefinitions = new("Auto,*,Auto"), Children = { left, Ui.At(nav, 1), Ui.At(right, 2) } } };
+        SizeChanged += (_, e) => { bool tight = e.NewSize.Width < 1100; left.Children[1].IsVisible = !tight; nav.Margin = new(tight ? 8 : 28, 0, 0, 0); _name.MaxWidth = tight ? 140 : 220; _name.MinWidth = tight ? 90 : 150; };
         var foot = new Border { Height = 26, Padding = new(20, 0), BorderBrush = Look.Grid, BorderThickness = new(0, 1, 0, 0), Child = _status }; _status.VerticalAlignment = VerticalAlignment.Center;
         Content = new DockPanel { Children = { top.Dock(Dock.Top), foot.Dock(Dock.Bottom), _body } }; _body.Content = foil.View; foil.Rebuild(); Header();
 

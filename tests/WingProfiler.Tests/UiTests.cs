@@ -51,6 +51,10 @@ public class UiTests
             await Shot(w, "4-structure"); w.Go(2); w.GetVisualDescendants().OfType<RadioButton>().Last(b => b.Content as string == "Structure").IsChecked = true; await Shot(w, "3b-frame"); Click(w, "Plan"); await Shot(w, "3c-plan");
             w.Go(4); await Shot(w, "5-cut"); Click(w, "Foam, hot wire"); await Shot(w, "5b-wire"); w.GetVisualDescendants().OfType<Slider>().First().Value = 0.3; await Shot(w, "5c-replay");
 
+            // Half of a full-HD screen, as a tiling window manager hands out.
+            w.Width = 941; w.Height = 1030; for (int i = 0; i < 5; i++) { w.Go(i); await Shot(w, $"narrow-{i + 1}"); }
+            Assert.All(w.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible), b => Assert.InRange(b.TranslatePoint(new(b.Bounds.Width, 0), w)!.Value.X, 0, 941));
+
             // Typing in a field changes the project; undo and redo walk the change back and forth.
             w.Go(2); await Settle(); double was = Doc.Project.Sections[0].Chord; var box = w.GetVisualDescendants().OfType<NumberBox>().First(); box.Focus(); box.SelectAll(); w.KeyTextInput("260,5"); w.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             Assert.Equal(260.5, Doc.Project.Sections[0].Chord); Assert.True(Doc.Dirty); Doc.Undo(); Assert.Equal(was, Doc.Project.Sections[0].Chord); Doc.Redo(); Assert.Equal(260.5, Doc.Project.Sections[0].Chord); await Settle();
