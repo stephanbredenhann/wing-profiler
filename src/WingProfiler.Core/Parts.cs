@@ -31,13 +31,13 @@ public static class PartMaker
     internal static bool Covers(Project p, double from, double to, double y) => y >= p.HalfSpan * from / 100 - 0.01 && y <= p.HalfSpan * to / 100 + 0.01;
 
     /// <summary>Slot width for a stick that crosses the rib at an angle: it needs room for its slant through the rib's thickness.</summary>
-    static double SlotWidth(Project p, Spar s, Station r)
+    internal static double SlotWidth(Project p, Spar s, Station r)
     {
         double k = Slope(p, s, r.Y); return s.Width * Math.Sqrt(1 + k * k) + p.Structure.RibThickness * Math.Abs(k) + p.Structure.Clearance;
     }
 
     /// <summary>How far aft a spar runs for each millimetre along the span.</summary>
-    static double Slope(Project p, Spar s, double y)
+    internal static double Slope(Project p, Spar s, double y)
     {
         double y0 = Math.Max(0, y - 0.5), y1 = Math.Min(p.HalfSpan, y + 0.5); return (Aft(p, s, y1) - Aft(p, s, y0)) / (y1 - y0);
     }
@@ -59,7 +59,8 @@ public static class PartMaker
         warn.AddRange(ribs.SelectMany(r => r.Warnings));
         var parts = ribs.SelectMany(r => r.Rib.Parts).ToList();
         int w = 0;
-        foreach (var s in st.Spars.Where(s => s.Kind == SparKind.SlottedWeb)) parts.Add(Web(p, s, stations, $"W{++w}"));
+        var halves = ribs.Skip(stations.Count).Select(r => r.Rib.Station).ToList(); // half ribs that reach a web need their slot in it too
+        foreach (var s in st.Spars.Where(s => s.Kind == SparKind.SlottedWeb)) parts.Add(Web(p, s, [.. stations, .. halves.Where(r => SparX(p, s, r) - SlotWidth(p, s, r) / 2 < r.Chord * st.HalfRibEnd / 100)], $"W{++w}"));
         if (st.Gauges) parts.AddRange([Gauge(stations[0], "Nose gauge root", st.RibThickness), Gauge(stations[^1], "Nose gauge tip", st.RibThickness)]);
         return (parts, ribs.Select(r => r.Rib).ToList(), warn.Distinct().ToList());
     }
@@ -68,7 +69,11 @@ public static class PartMaker
     internal static double Skin(Project p, Station r, double x, bool top) => p.Structure.Sheets.Where(h => Covers(p, h.From, h.To, r.Y) && h.Side != (top ? SheetSide.Bottom : SheetSide.Top) && x >= h.Start / 100 * r.Chord && x <= h.End / 100 * r.Chord).Select(h => h.Thickness).DefaultIfEmpty(0).Max();
 
     /// <summary>Sheeting over a spar. Sheets often end halfway over a spar; the whole spar then sits under the sheet.</summary>
-    internal static double SkinOver(Project p, Station r, double x, double half, bool top) => new[] { x - Math.Max(0, half - 0.1), x, x + Math.Max(0, half - 0.1) }.Max(v => Skin(p, r, v, top));
+    internal static double SkinOver(Project p, Spar s, Station r, bool top)
+    {
+        double x = SparX(p, s, r), half = SlotWidth(p, s, r) / 2, touch = Math.Min(0.1, half / 2), k = r.Chord / 100;
+        return p.Structure.Sheets.Where(h => Covers(p, h.From, h.To, r.Y) && h.Side != (top ? SheetSide.Bottom : SheetSide.Top) && h.End > h.Start && h.Start * k < x + half - touch && h.End * k > x - half + touch).Select(h => h.Thickness).DefaultIfEmpty(0).Max();
+    }
 
     static (RibResult Rib, List<string> Warnings) Rib(Project p, Station r, string name, double board, bool half)
     {
@@ -132,7 +137,7 @@ public static class PartMaker
         {
             double x = SparX(p, sp, r), w = SlotWidth(p, sp, r) / 2;
             if (x - w < 0 || x + w > c) { warn.Add($"{name}: a spar lies outside the rib."); continue; }
-            double top = Up(x) - SkinOver(p, r, x, w, true), low = Low(x) + SkinOver(p, r, x, w, false), mid = (top + low) / 2 + sp.Offset, depth = sp.Height + slack;
+            double top = Up(x) - SkinOver(p, sp, r, true), low = Low(x) + SkinOver(p, sp, r, false), mid = (top + low) / 2 + sp.Offset, depth = sp.Height + slack;
             if (top <= low) { warn.Add($"{name}: the sheeting leaves no wood at the spar near {x / c:P0} chord."); continue; }
             // Slots stand square to the building board even where the rib is twisted, so the spar is not wrung.
             P[] Square(double y0, double y1) => Geo.Rect(x - w, y0, x + w, y1).Select(q => q.Rotate(r.Twist, new(x, Math.Clamp(mid, low, top)))).ToArray();
@@ -232,9 +237,8 @@ public static class PartMaker
         (P Top, P Low) Edge(double y)
         {
             var r = p.At(y); var o = r.Outline(); double x = SparX(p, s, r);
-            double Skin(bool top) => st.Sheets.Where(h => Covers(p, h.From, h.To, y) && h.Side != (top ? SheetSide.Bottom : SheetSide.Top) && x >= h.Start / 100 * r.Chord && x <= h.End / 100 * r.Chord).Select(h => h.Thickness).DefaultIfEmpty(0).Max();
             double lift = r.ToWing(new(x, 0)).Y; double a = p.Sections[p.PanelAt(y)].Dihedral; var at = p.Lift(y) + new P(Geo.Interp(ys, extra, y), 0);
-            return (at + new P(0, Airfoil.Side(o, x, true) - Skin(true) + lift).Rotate(a), at + new P(0, Airfoil.Side(o, x, false) + Skin(false) + lift).Rotate(a));
+            return (at + new P(0, Airfoil.Side(o, x, true) - SkinOver(p, s, r, true) + lift).Rotate(a), at + new P(0, Airfoil.Side(o, x, false) + SkinOver(p, s, r, false) + lift).Rotate(a));
         }
         var edges = ys.Select(Edge).ToList();
         List<P[]> body = [[.. edges.Select(e => e.Low), .. edges.AsEnumerable().Reverse().Select(e => e.Top)]];

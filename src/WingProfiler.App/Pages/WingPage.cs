@@ -80,7 +80,7 @@ public sealed class WingPage : IPage
             if (r != null)
             {
                 double k = 2 * p.Flight.MassG / 1000 * 9.80665 / (p.Flight.Density * w.Area / 1e6), rest = p.Flight.RestCD; var fly = r.Points.Where(q => q.CL > 0.05 && q.CL <= r.Stall.CL + 1e-9).ToList(); var cr = r.AtCL(w.CruiseCL);
-                rows.AddRange([("Cruise angle", $"{cr.Alpha:0.0}°"), ("Stall speed", $"{Math.Sqrt(k / r.Stall.CL):0.0} m/s"), ("Stalls first at", $"{r.StallAt:0%} span"), ("Span efficiency", $"{r.Efficiency(w.AspectRatio):0.00}")]);
+                rows.AddRange([("Cruise angle", $"{cr.Alpha + p.Sections[0].Twist:0.0}°"), ("Stall speed", $"{Math.Sqrt(k / r.Stall.CL):0.0} m/s"), ("Stalls first at", $"{r.StallAt:0%} span"), ("Span efficiency", $"{r.Efficiency(w.AspectRatio):0.00}")]);
                 if (fly.Count > 0) { var best = fly.MaxBy(q => q.CL / (q.CD + rest))!; var sink = fly.MinBy(q => Math.Sqrt(k / q.CL) * (q.CD + rest) / q.CL)!; rows.AddRange([("Best glide", $"{best.CL / (best.CD + rest):0.0} at {Math.Sqrt(k / best.CL):0.0} m/s"), ("Least sink", $"{Math.Sqrt(k / sink.CL) * (sink.CD + rest) / sink.CL:0.00} at {Math.Sqrt(k / sink.CL):0.0} m/s")]); }
             }
             var g = Ui.Group("Wing", Ui.Facts(rows)); _facts.Content = r != null && r.StallAt > 0.7 ? Ui.Stack(g, Ui.Text("The wing stalls near the tip first and may drop a wing. Add washout or widen the tip.", "bad", TextWrapping.Wrap)) : g;

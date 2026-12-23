@@ -132,6 +132,8 @@ public sealed class Model
     public double TailChord { get; set; } = 110;
     /// <summary>Tail leading edge behind the wing's root leading edge, mm.</summary>
     public double TailBack { get; set; } = 650;
+    /// <summary>A tail too small to matter counts as none.</summary>
+    [JsonIgnore] public bool HasTail => TailSpan >= 10 && TailChord >= 5;
     public double AileronThrow { get; set; } = 15;
     public double DesignG { get; set; } = 4;
     public double LaunchSpeed { get; set; } = 9;

@@ -14,6 +14,8 @@ public sealed record Series(string Name, IReadOnlyList<P> Points, IBrush Brush, 
 public sealed class Chart : Control
 {
     public string XName = "", YName = "", XFormat = "0.##", YFormat = "0.###";
+    /// <summary>Shown while there are no points.</summary>
+    public string Empty = "Calculating";
     string _title = "";
     public string Title { get => _title; set { _title = value; if (Tips.For(value) is { } t) Ui.TitleTip(this, t); } }
     public (double Lo, double Hi)? XRange, YRange;
@@ -48,7 +50,7 @@ public sealed class Chart : Control
         }
         var pts = _series.SelectMany(s => s.Points).Where(p => double.IsFinite(p.X) && double.IsFinite(p.Y) && (XRange is not { } r || p.X >= r.Lo && p.X <= r.Hi)).ToList();
         Rect area = new(48, 32, Math.Max(10, Bounds.Width - 62), Math.Max(10, Bounds.Height - 66));
-        if (pts.Count < 2) { ctx.DrawText(Look.Text("Calculating", 15, Look.Ash, Look.Serif), new(area.X, area.Y + 8)); return; }
+        if (pts.Count < 2) { ctx.DrawText(Look.Text(Empty, 15, Look.Ash, Look.Serif), new(area.X, area.Y + 8)); return; }
         double x0 = XRange?.Lo ?? pts.Min(p => p.X), x1 = XRange?.Hi ?? pts.Max(p => p.X), y0 = YRange?.Lo ?? pts.Min(p => p.Y), y1 = YRange?.Hi ?? pts.Max(p => p.Y);
         if (x1 - x0 < 1e-9) x1 = x0 + 1; if (y1 - y0 < 1e-9) y1 = y0 + 1;
         if (YRange == null) { double m = (y1 - y0) * 0.06; y0 -= m; y1 += m; }

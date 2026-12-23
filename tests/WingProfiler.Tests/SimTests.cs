@@ -62,6 +62,45 @@ public class SimTests
         var w = Plain(1200, 200, 25); w.Sections[1].Twist = -4; w.Flight.CgPercent = 15; var sim = new Sim(w); Assert.NotNull(sim.TrimAt(12)); w.Flight.CgPercent = 60; Assert.Null(new Sim(w).TrimAt(12)); Assert.Empty(new Sim(w).Launch());
     }
 
+    // The rest of this group comes from an outside review of version 0.2. Each case used to give a wrong or hopeful answer.
+    [Fact]
+    public void Strength_is_refused_where_spars_do_not_join_or_overlap()
+    {
+        Spar Tube(double from, double to) => new() { Kind = SparKind.Tube, Width = 10, Wall = 1, Material = Material.Carbon, From = from, To = to };
+        Strength Of(params Spar[] s) { var p = Plain(2000, 200); p.Structure.Spars = [.. s]; return new Sim(p).Strength(); }
+        Assert.Null(Of(Tube(0, 100)).Problem); Assert.Contains("50%", Of(Tube(0, 50), Tube(51, 100)).Problem); Assert.Contains("No spar", Of(Tube(0, 50), Tube(50, 100)).Problem);
+        Assert.Contains("same space", Of(Tube(0, 100), Tube(0, 100)).Problem); Assert.Contains("No spar", Of().Problem);
+        var aside = Tube(45, 100); aside.Root = aside.Tip = 45; Assert.Null(Of(Tube(0, 50), aside).Problem);
+    }
+
+    [Fact]
+    public void Slotted_web_counts_the_half_the_cutter_leaves_and_sweep_lengthens_the_arm()
+    {
+        var p = Plain(2000, 200); p.Structure.Spars = [new() { Kind = SparKind.SlottedWeb, Width = 2 }, new() { Kind = SparKind.TopStrip, Width = 5, Height = 3, Root = 40, Tip = 40 }];
+        var b = Sim.Beam(p, p.At(0)); Assert.InRange(b.EI / b.Peak / 1000, 1.8, 2.8); // N m
+        double Moment(double sweep) { var q = Plain(2000, 200, sweep); q.Structure.Spars = [new() { Kind = SparKind.Tube, Width = 10, Material = Material.Carbon }]; var sim = new Sim(q); var s = sim.Strength(); double arm = 0; for (int i = 1; i < s.Y.Length; i++) arm += (s.Shear[i] + s.Shear[i - 1]) / 2 * (s.Y[i] - s.Y[i - 1]); return s.Moment[0] / arm; } // the arm taken straight out, half span 1 m
+        Assert.Equal(1, Moment(0), 1e-6); Assert.Equal(Math.Sqrt(2), Moment(45), 0.01);
+    }
+
+    [Fact]
+    public void Tiny_tails_and_light_fast_models_do_not_give_fantasy_results()
+    {
+        var p = Plain(1500, 200); p.Flight.CgPercent = 10; p.Model.TailSpan = 50; p.Model.TailChord = 20; Assert.Null(new Sim(p).TrimAt(12)); Assert.Empty(new Sim(p).Launch());
+        p = Project.New(); p.Model.TailChord = 1e-15; Assert.False(p.Model.HasTail); Assert.True(double.IsFinite(new Lattice(p).Margin));
+        p = Plain(1500, 200, tail: true); p.Flight.MassG = 20; p.Flight.RestCD = 0.2; p.Flight.Speed = 3; p.Model.LaunchSpeed = 100; var path = new Sim(p).Launch();
+        Assert.NotEmpty(path); Assert.All(path, f => Assert.True(double.IsFinite(f.X) && f.Speed <= 100.1)); Assert.InRange(path[^1].X, 0, 60);
+        var q = Project.New(); var a = new Sim(q).TrimAt(12)!.Value; foreach (var s in q.Sections) s.Twist += 5; var c = new Sim(q).TrimAt(12)!.Value; Assert.Equal(a.TailAngle, c.TailAngle - 5, 0.15); // what the page shows, against the root section
+    }
+
+    [Fact]
+    public void Half_ribs_find_their_slots_in_a_web_and_sheeting_is_counted_the_same_everywhere()
+    {
+        var p = Plain(800, 200); p.Structure.Spars = [new() { Kind = SparKind.SlottedWeb, Width = 5 }]; p.Structure.HalfRibs = true; int Slots() { var o = PartMaker.Build(p).Parts.Single(q => q.Name == "W1").Outer; return o.Count(v => Math.Abs(v.Y - Geo.Bounds(o).Y0 - Geo.Bounds(o).H / 2) < 0.5) / 2; }
+        int ribs = p.RibPositions().Count; p.Structure.HalfRibEnd = 20; int without = Slots(); p.Structure.HalfRibEnd = 40; Assert.Equal(without + ribs - 1, Slots());
+        double Tall() => PartMaker.Build(p).Parts.Single(q => q.Name == "W1").Bounds.H; double bare = Tall(); p.Structure.Sheets = [new() { Thickness = 1.5, Start = 0, End = 29 }]; Assert.Equal(bare - 3, Tall(), 0.05); // the web, 5 mm wide at 30 %, reaches under it
+        p.Structure.Sheets[0].Start = 29.6; p.Structure.Sheets[0].End = 29.9; Assert.Equal(bare - 3, Tall(), 0.05); p.Structure.Sheets[0].Start = 0; p.Structure.Sheets[0].End = 25; Assert.Equal(bare, Tall(), 0.05);
+    }
+
     [Fact] // a sheet that ends on the middle of the spar used to be counted or not by rounding, so slot depths jumped from rib to rib
     public void Spar_slots_are_equally_deep_when_the_sheet_ends_on_the_spar()
     {

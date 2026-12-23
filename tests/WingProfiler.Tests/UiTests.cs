@@ -52,6 +52,8 @@ public class UiTests
             w.Go(4); await Shot(w, "6-balance"); Doc.Project.Structure.Surfaces.Add(new()); Doc.Commit(true); Doc.Project.Structure.HalfRibs = true; Doc.Commit(true); w.Go(3); await Settle(); for (int i = 0; i < 14; i++) Click(w, "Next rib"); await Shot(w, "4b-half"); w.Go(4); await Settle();
             var tipped = w.GetVisualDescendants().OfType<Grid>().First(g => g.Classes.Contains("fact")); ToolTip.SetIsOpen(tipped, true); await Shot(w, "6-tip"); ToolTip.SetIsOpen(tipped, false);
             foreach (var v in new[] { "Strength", "Launch", "Power", "Balance" }) { Click(w, v); await Shot(w, "6-" + v.ToLowerInvariant()); }
+            int Curves() => w.GetVisualDescendants().OfType<App.Controls.Chart>().Sum(c => c.Series.Count); Assert.True(Curves() > 0); double y1 = Doc.Project.Sections[1].Y; // a design that cannot be worked out leaves no old curves behind
+            Doc.Project.Sections[1].Y = 5000; Doc.Commit(true); await Settle(); Assert.Equal(0, Curves()); Doc.Project.Sections[1].Y = y1; Doc.Commit(true); await Settle(); Assert.True(Curves() > 0); Doc.Undo(); Doc.Undo();
             Doc.Undo(); Doc.Undo(); w.Go(5); await Shot(w, "5-cut"); Click(w, "Foam, hot wire"); await Shot(w, "5b-wire"); w.GetVisualDescendants().OfType<Slider>().First().Value = 0.3; await Shot(w, "5c-replay");
 
             // Half of a full-HD screen, as a tiling window manager hands out.

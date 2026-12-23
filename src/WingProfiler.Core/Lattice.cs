@@ -48,7 +48,7 @@ public sealed class Lattice
         var ys = Enumerable.Range(0, ny + 1).Select(i => half * Math.Sin(Math.PI / 2 * i / ny)).ToArray(); var edge = ys.Select(p.At).ToArray();
         Surface([.. edge.Select(s => new P(s.LeX, p.Lift(s.Y).X) * 0.001)], [.. edge.Select(s => s.Chord / 1000)], nx, false);
         int wing = h.Count; var m = p.Model;
-        if (m.TailSpan > 0 && m.TailChord > 0)
+        if (m.HasTail)
             Surface([.. Enumerable.Range(0, 9).Select(i => new P(m.TailBack, m.TailSpan / 2 * Math.Sin(Math.PI / 2 * i / 8)) * 0.001)], [.. Enumerable.Repeat(m.TailChord / 1000, 9)], 4, true);
 
         // Zero-lift angle and moment of each strip, from a straight line through the working range.
