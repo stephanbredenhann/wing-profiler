@@ -107,6 +107,8 @@ public sealed class Flight
     public double Speed { get; set; } = 12;
     public double Altitude { get; set; }
     public double NCrit { get; set; } = 9;
+    /// <summary>Drag of everything that is not the wing, as a coefficient on wing area.</summary>
+    public double RestCD { get; set; } = 0.012;
     /// <summary>Centre of gravity, percent of mean aerodynamic chord.</summary>
     public double CgPercent { get; set; } = 28;
 
@@ -165,7 +167,7 @@ public sealed class Project
         [
             new() { Y = 0, Chord = 200, Airfoil = root.Name, Bays = 6, Dihedral = 2 },
             new() { Y = 400, Chord = 200, Airfoil = root.Name, Bays = 6, Dihedral = 5 },
-            new() { Y = 750, Chord = 140, LeX = 20, Twist = -1.5, Airfoil = tip.Name },
+            new() { Y = 750, Chord = 140, LeX = 20, Twist = -2.5, Airfoil = tip.Name },
         ];
         p.Structure.Sheets.Add(new() { Side = SheetSide.Both, Thickness = 1.5, Start = 0, End = 30 });
         return p;
@@ -250,6 +252,22 @@ public sealed class Project
         double q = 0.5 * Flight.Density * Flight.Speed * Flight.Speed;
         return new(span, s, span * span / s, mac, xle, xle + mac / 4, xle + mac * Flight.CgPercent / 100,
             Flight.MassG / (s / 1e4), Flight.MassG / 1000 * 9.80665 / (q * s / 1e6), Flight.Re(Sections[0].Chord), Flight.Re(Sections[^1].Chord));
+    }
+
+    /// <summary>Full-size plan of the half wing as one drawing: outline, ribs, spars and hinge lines.</summary>
+    public Part Plan()
+    {
+        var ys = RibPositions(); var st = ys.Select(At).ToList(); var marks = new List<P[]>();
+        P Q(Station r, double x) => new(r.Y, -(r.LeX + x));
+        P[] outer = [.. st.Select(r => Q(r, r.Chord)), .. st.AsEnumerable().Reverse().Select(r => Q(r, 0))];
+        foreach (var (r, i) in st.Select((r, i) => (r, i))) { marks.Add([Q(r, 0), Q(r, r.Chord)]); marks.AddRange(Stroke.Lines($"R{i + 1}", Q(r, r.Chord) + new P(1.5, 2), 4)); }
+        void Along(double from, double to, Func<Station, double> x) { var on = st.Where(r => r.Y >= HalfSpan * from / 100 - 0.01 && r.Y <= HalfSpan * to / 100 + 0.01).Select(r => Q(r, x(r))).ToArray(); if (on.Length > 1) marks.Add(on); }
+        foreach (var s in Structure.Spars) foreach (double e in new[] { -0.5, 0.5 }) Along(s.From, s.To, r => PartMaker.SparX(this, s, r) + e * s.Width);
+        foreach (var s in Structure.Sheets.Where(s => s.End < 100)) Along(s.From, s.To, r => s.End / 100 * r.Chord);
+        foreach (var s in Structure.Surfaces) Along(s.From, s.To, r => (s.HingeRoot + (s.HingeTip - s.HingeRoot) * (s.To <= s.From ? 0 : (r.Y / HalfSpan * 100 - s.From) / (s.To - s.From))) / 100 * r.Chord);
+        if (Structure.LeadingEdge != LeKind.None) Along(0, 100, _ => Structure.LeadingEdgeSize);
+        if (Structure.TrailingEdgeRoot > 0) Along(0, 100, r => r.Chord - (Structure.TrailingEdgeRoot + (Structure.TrailingEdgeTip - Structure.TrailingEdgeRoot) * r.Y / HalfSpan));
+        return new("Plan", outer, [], marks, 0);
     }
 
     /// <summary>Replaces the planform with a true elliptical one of the same span and root chord.</summary>

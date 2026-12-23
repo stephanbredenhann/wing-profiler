@@ -94,6 +94,7 @@ public static class PartMaker
             body = Geo.Subtract(body, Geo.Stroke(runs, h.Thickness, roundEnds: false));
         }
 
+        var bare = body; // tabs are snapped off later, so holes are placed as if they were not there
         if (s.Tabs && !half)
             foreach (double at in new[] { s.TabFront, s.TabRear })
             {
@@ -150,7 +151,7 @@ public static class PartMaker
         cut = cut.Select(q => Geo.Area(q) < 0 ? q.Reverse().ToArray() : q).ToList();
         body = Geo.Subtract(body, cut);
 
-        if (s.Holes != HoleKind.None && !half) body = Geo.Subtract(body, Holes(s, body, outline, keep, c));
+        if (s.Holes != HoleKind.None && !half) body = Geo.Subtract(body, Holes(s, Geo.Intersect(body, bare), outline, keep, c));
 
         var parts = new List<Part>();
         foreach (var (outer, holes) in Geo.Pieces(body).Where(q => Geo.Area(q.Outer) > 4).OrderBy(q => Geo.Bounds(q.Outer).X0))
@@ -166,8 +167,7 @@ public static class PartMaker
     static List<P[]> Holes(Structure s, List<P[]> body, P[] outline, List<(double X, double Half)> keep, double c)
     {
         double m = s.HoleMargin;
-        // Tabs are snapped off later, so holes must be placed as if they were not there.
-        var free = Geo.Offset(Geo.Intersect(body, [outline]), -m);
+        var free = Geo.Offset(body, -m);
         if (free.Count == 0) return [];
         free = Geo.Subtract(free, keep.Select(k => Slab(k.X - k.Half - m, k.X + k.Half + m)));
         var result = new List<P[]>();
