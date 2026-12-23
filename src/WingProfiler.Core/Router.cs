@@ -46,6 +46,8 @@ public static class RouterCam
         string N(double v) => GCode.N(v);
         if (!(m.Tool > 0) || !(m.Feed > 0) || !(m.EngraveFeed > 0)) chk.Errors.Add("Tool size and feed rates must be above zero.");
         if (!laser && (!(m.Plunge > 0) || !(m.PassDepth > 0) || !(m.SafeZ > 0))) chk.Errors.Add("Plunge feed, pass depth and safe height must be above zero.");
+        if (!(m.Power > 0)) chk.Errors.Add(laser ? "Cutting power must be above zero." : "Spindle speed must be above zero. If you switch the spindle by hand, enter the speed you set.");
+        if (laser && m.Power <= m.EngravePower && sheet.Any(q => q.Part.Engrave.Count > 0)) chk.Errors.Add("Engraving power must be lower than cutting power, or the part numbers would be cut right through.");
         if (!chk.Ok) return new("", [], chk, 0);
 
         L($"(Wing Profiler - {GCode.Safe(title)})");
@@ -174,11 +176,12 @@ public static class RouterCam
     internal static void Verify(Router m, IReadOnlyList<Placed> sheet, double thickness, List<GMove> moves, List<P[]> allowed, Check chk)
     {
         bool laser = m.Kind == CutterKind.Laser; double r = m.Tool / 2;
-        var cuts = moves.Where(q => !q.Rapid && (laser ? q.On && q.Power >= m.Power - 1e-9 && m.Power != m.EngravePower : Math.Max(q.Z0, q.Z1) < -0.31)).ToList();
-        if (moves.Any(q => q.Rapid && (laser ? q.On : Math.Min(q.Z0, q.Z1) < 0 && (q.A1 - q.A0).Length > 0))) chk.Errors.Add("The file has a fast move with the tool in the material.");
+        var cuts = moves.Where(q => !q.Rapid && (laser ? q.On && q.Power >= m.Power - 1e-9 : Math.Max(q.Z0, q.Z1) < -0.31)).ToList();
+        if (moves.Any(q => q.Rapid && (laser ? q.On : Math.Min(q.Z0, q.Z1) < 0 && ((q.A1 - q.A0).Length > 0 || q.Z1 < q.Z0)))) chk.Errors.Add("The file has a fast move with the tool in the material.");
         var box = Geo.Bounds(moves.SelectMany(q => new[] { q.A0, q.A1 }));
         if (box.X0 < -r - 0.01 || box.Y0 < -r - 0.01 || box.X1 > m.BedW + 0.01 || box.Y1 > m.BedH + 0.01) chk.Errors.Add($"The path needs {box.X1:0} x {box.Y1:0} mm. The machine has {m.BedW:0} x {m.BedH:0} mm.");
-        if (laser && m.Power <= m.EngravePower) { chk.Warnings.Add("Cutting power is not above engraving power, so the cut could not be checked."); return; }
+        if (!laser && moves.Any(q => q.Z1 < -1e-6 && !q.Rapid && !(q.On && q.Power > 0))) chk.Errors.Add("The spindle is off while the tool is in the material.");
+        if (!laser && moves.Min(q => q.Z1) < -(thickness + m.Overcut) - 0.01) chk.Errors.Add($"The tool goes {-moves.Min(q => q.Z1):0.0} mm down, deeper than the sheet and the cut below it.");
         if (cuts.Count == 0) { chk.Errors.Add("The file cuts nothing."); return; }
 
         // Join moves into paths and drop repeats, since each depth pass runs over the same ground.

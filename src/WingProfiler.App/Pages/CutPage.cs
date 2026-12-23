@@ -50,10 +50,10 @@ public sealed class CutPage : IPage
             box.Children.Add(Ui.Group("Foam block", Ui.Number("Thickness", () => h.BlockThickness, v => h.BlockThickness = v, Unit.Mm, 5, 1000, 5), Ui.Number("From the X/Y tower", () => h.BlockGap, v => h.BlockGap = v, Unit.Mm, 0, 5000, 10), Ui.Number("From wire home", () => h.BlockX, v => h.BlockX = v, Unit.Mm, 0, 2000, 5), Ui.Number("Above wire home", () => h.BlockY, v => h.BlockY = v, Unit.Mm, 0, 1000, 5), Ui.Number("Waste, front and back", () => h.Margin, v => h.Margin = v, Unit.Mm, 2, 200, 1)));
             box.Children.Add(Ui.Group("Machine", Ui.Number("Between towers", () => h.Towers, v => h.Towers = v, Unit.Mm, 50, 10000, 10), Ui.Number("X travel", () => h.TravelX, v => h.TravelX = v, Unit.Mm, 20, 5000, 10), Ui.Number("Y travel", () => h.TravelY, v => h.TravelY = v, Unit.Mm, 20, 5000, 10), Ui.TextField("Axis letters", () => h.Axes, v => h.Axes = v.Trim().ToUpperInvariant(), "First tower X and Y, then second tower. XYUV for LinuxCNC, XYZA for most grbl boards."),
                 Ui.Choice("Feed words", () => h.FeedMode, v => h.FeedMode = v, [(FeedMode.InverseTime, "G93, time"), (FeedMode.AllAxes, "G94, all axes"), (FeedMode.XyDistance, "G94, X and Y")], "G93 keeps both wire ends in step on any controller that has it. Use G94 only if yours rejects G93."), Ui.Number("Cutting speed", () => h.Feed, v => h.Feed = v, Unit.None, 5, 10000, 10, "Speed of the faster end inside the foam.", "/min"), Ui.Number("Moving speed", () => h.TravelFeed, v => h.TravelFeed = v, Unit.None, 5, 20000, 50, suffix: "/min"), Ui.Number("Fastest tower speed", () => h.MaxFeed, v => h.MaxFeed = v, Unit.None, 5, 20000, 50, suffix: "/min"), Ui.Number("Wire heat, S", () => h.Heat, v => h.Heat = v, Unit.None, 0, 10000, 10, "0 if you set the heat by hand."), Ui.Number("Warm-up", () => h.WarmUp, v => h.WarmUp = v, Unit.None, 0, 120, 1, suffix: "s")));
-            box.Children.Add(Ui.Group("Kerf", Ui.Number("Melted width", () => h.Kerf, v => h.Kerf = v, Unit.SmallMm, 0, 10, 0.1), Ui.Number("Measured at", () => h.KerfFeed, v => h.KerfFeed = v, Unit.None, 5, 10000, 10, suffix: "/min"), Ui.Number("Growth when slower", () => h.KerfPower, v => h.KerfPower = v, Unit.None, 0, 2, 0.05, "0 = same width at any speed. 1 = half the speed melts twice as much. The test cut measures it."), Ui.Note("Cut the test file in scrap, then enter the thickness of the three strips, slowest first."),
-                Ui.Button("Save test file", () => Files.Save("foam-kerf-test.nc", "G-code", "nc", HotWireCam.Coupon(h).GCode)), Strip(0), Strip(1), Strip(2), Ui.Button("Set kerf from strips", () => { try { var (k, n) = HotWireCam.FitKerf(h, HotWireCam.Coupon(h).Feeds, _strips); (h.Kerf, h.KerfPower) = (Math.Round(k, 3), Math.Round(Math.Clamp(n, 0, 2), 3)); Doc.Commit(true); Files.Report($"Kerf set to {h.Kerf} mm, growth {h.KerfPower}."); } catch (FormatException e) { Files.Report(e.Message); } })));
+            box.Children.Add(Ui.Group("Kerf", Ui.Number("Melted width", () => h.Kerf, v => h.Kerf = v, Unit.SmallMm, 0, 10, 0.1), Ui.Number("Measured at", () => h.KerfFeed, v => h.KerfFeed = v, Unit.None, 5, 10000, 10, suffix: "/min"), Ui.Number("Growth when slower", () => h.KerfPower, v => h.KerfPower = v, Unit.None, 0, 2, 0.05, "0 = same width at any speed. 1 = half the speed melts twice as much. The test cut measures it."), Ui.Note("Cut the test file in scrap foam at least 50 mm thick, then enter the thickness of the three strips, slowest first."),
+                Ui.Button("Save test file", () => { var c = HotWireCam.Coupon(h); if (c.Check.Ok) Files.Save("foam-kerf-test.nc", "G-code", "nc", c.GCode); else Files.Report(c.Check.Errors[0]); }), Strip(0), Strip(1), Strip(2), Ui.Button("Set kerf from strips", () => { try { var (k, n) = HotWireCam.FitKerf(h, HotWireCam.Coupon(h).Feeds, _strips); (h.Kerf, h.KerfPower) = (Math.Round(k, 3), Math.Round(Math.Clamp(n, 0, 2), 3)); Doc.Commit(true); Files.Report($"Kerf set to {h.Kerf} mm, growth {h.KerfPower}."); } catch (FormatException e) { Files.Report(e.Message); } })));
             box.Children.Add(Code(() => h.Header, v => h.Header = v, () => h.Footer, v => h.Footer = v));
-            Control Strip(int i) => Ui.Number($"Strip {i + 1}", () => _strips[i], v => _strips[i] = v, Unit.SmallMm, 0, 15, 0.1);
+            Control Strip(int i) => Ui.Number($"Strip {i + 1}", () => _strips[i], v => _strips[i] = v, Unit.SmallMm, 0, 10, 0.1);
         }
         _left.Content = box; foreach (var c in new[] { _flat, _side, _top }) c.Free();
         _centre.Content = _mode == 0 ? Ui.Sheet(_flat) : new Grid { RowDefinitions = [new(3, GridUnitType.Star), new(12, GridUnitType.Pixel), new(2, GridUnitType.Star)], Children = { Ui.Sheet(_side), Ui.At(Ui.Sheet(_top), 0, 2) } };
@@ -63,8 +63,9 @@ public sealed class CutPage : IPage
 
     public void Refresh()
     {
+        _right.IsEnabled = false; // the old files no longer match the settings; saving waits for the new ones
         var p = Doc.Snapshot(); int panel = Math.Min(_panel, p.Sections.Count - 2); bool mir = _mirror;
-        if (_mode == 1) { _run.Run(() => HotWireCam.Generate(p, panel, mir), j => { _hot = j; _side.InvalidateVisual(); _top.InvalidateVisual(); _pick.Content = null; RightHot(); }, Fail); return; }
+        if (_mode == 1) { _run.Run(() => HotWireCam.Generate(p, panel, mir), j => { _right.IsEnabled = true; _hot = j; _side.InvalidateVisual(); _top.InvalidateVisual(); _pick.Content = null; RightHot(); }, Fail); return; }
         _run.Run(() =>
         {
             var b = PartMaker.Build(p); var m = p.Router; var jobs = new List<SheetJob>(); var big = new List<string>();
@@ -74,8 +75,8 @@ public sealed class CutPage : IPage
                 jobs.AddRange(placed.GroupBy(q => q.Sheet).AsParallel().AsOrdered().Select(s => { var l = s.ToList(); var name = $"{p.Name}, {g.Key:0.##} mm, sheet {s.Key + 1}"; return new SheetJob(l, g.Key, RouterCam.Generate(m, l, g.Key, name), name); }));
             }
             return (b.Parts, b.Warnings, Jobs: jobs, Big: big);
-        }, r => { (_parts, _warnings, _sheets, _tooBig) = (r.Parts, r.Warnings, r.Jobs, r.Big); _sheet = Math.Clamp(_sheet, 0, Math.Max(0, _sheets.Count - 1)); PickSheet(); _flat.InvalidateVisual(); RightFlat(); }, Fail);
-        void Fail(Exception e) => _right.Content = Ui.Group("Checks", Ui.Text(e.Message, "bad", TextWrapping.Wrap));
+        }, r => { _right.IsEnabled = true; (_parts, _warnings, _sheets, _tooBig) = (r.Parts, r.Warnings, r.Jobs, r.Big); _sheet = Math.Clamp(_sheet, 0, Math.Max(0, _sheets.Count - 1)); PickSheet(); _flat.InvalidateVisual(); RightFlat(); }, Fail);
+        void Fail(Exception e) { _right.IsEnabled = true; _sheets = []; _hot = null; _right.Content = Ui.Group("Checks", Ui.Text(e.Message, "bad", TextWrapping.Wrap)); }
     }
 
     void PickSheet() => _pick.Content = _sheets.Count < 2 ? null : Ui.Line(Ui.Button("‹", () => Go(-1), "ghost", "Previous sheet"), Ui.Text($"Sheet {_sheet + 1} of {_sheets.Count}", "label"), Ui.Button("›", () => Go(1), "ghost", "Next sheet"));

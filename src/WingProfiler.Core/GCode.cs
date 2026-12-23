@@ -18,6 +18,7 @@ public static class GCode
     {
         var r = new List<GMove>(); var pos = new double[5]; // A.x A.y B.x B.y Z
         bool rapid = true, inverse = false, abs = true, on = false; double unit = 1, f = 0, s = 0; int n = 0;
+        bool ended = false;
         foreach (var raw in text.Split('\n'))
         {
             n++;
@@ -25,6 +26,8 @@ public static class GCode
             for (int o; (o = line.IndexOf('(')) >= 0;) { int c = line.IndexOf(')', o); line = c < 0 ? line[..o] : line.Remove(o, c - o + 1); }
             var next = (double[])pos.Clone(); bool moved = false, fSet = false;
             foreach (var (letter, v) in Words(line, n))
+            {
+                if (ended) throw new FormatException($"Line {n}: the program has already ended here, so the machine would never run this line.");
                 switch (letter)
                 {
                     case 'G':
@@ -32,9 +35,14 @@ public static class GCode
                         else if (v == 20) unit = 25.4; else if (v == 21) unit = 1;
                         else if (v == 90) abs = true; else if (v == 91) abs = false;
                         else if (v == 93) inverse = true; else if (v == 94) inverse = false;
-                        else if (v is 2 or 3 or 28 or 92) throw new FormatException($"Line {n}: G{v} is not supported by the checker.");
+                        // Anything that moves the machine or its origin in a way this reader does not follow would make the checks worthless.
+                        else if (v is not (4 or 17 or 40 or 49 or 80 or >= 54 and < 60 or 61 or 64)) throw new FormatException($"Line {n}: G{N(v)} cannot be checked. Take it out of your own G-code lines.");
                         break;
-                    case 'M': if (v is 3 or 4) on = true; else if (v is 5 or 2 or 30) on = false; break;
+                    case 'M':
+                        if (v is 3 or 4) on = true; else if (v is 5 or 2 or 30) on = false;
+                        else if (v is 97 or 98 or 99) throw new FormatException($"Line {n}: M{v} calls another program, which cannot be checked.");
+                        if (v is 2 or 30) ended = true;
+                        break;
                     case 'F': f = v; fSet = true; break;
                     case 'S': s = v; break;
                     default:
@@ -42,9 +50,10 @@ public static class GCode
                         if (i >= 0) { next[i] = (abs ? 0 : next[i]) + v * unit; moved = true; }
                         break;
                 }
+            }
             if (!moved) continue;
             double dx = next[0] - pos[0], dy = next[1] - pos[1], du = next[2] - pos[2], dv = next[3] - pos[3], dz = next[4] - pos[4];
-            double len = mode == FeedMode.XyDistance && dx * dx + dy * dy + dz * dz > 1e-12 ? Math.Sqrt(dx * dx + dy * dy + dz * dz) : Math.Sqrt(dx * dx + dy * dy + du * du + dv * dv + dz * dz);
+            double len = FeedLength(axes, dx, dy, du, dv, dz, mode);
             if (!rapid && inverse && !fSet) throw new FormatException($"Line {n}: G93 needs an F word on every G1 line.");
             if (!rapid && f <= 0) throw new FormatException($"Line {n}: cutting move without a feed rate.");
             double sec = rapid ? len / 50 : inverse ? 60 / f : len / (f * unit) * 60;
@@ -52,6 +61,16 @@ public static class GCode
             pos = next;
         }
         return r;
+    }
+
+    /// <summary>The distance F applies to in a combined move.</summary>
+    public static double FeedLength(string axes, double dx, double dy, double du, double dv, double dz, FeedMode mode)
+    {
+        double[] d = [dx, dy, du, dv];
+        double Of(string group) => Math.Sqrt(dz * dz + axes.Zip(d).Where(q => group.Contains(q.First)).Sum(q => q.Second * q.Second));
+        // LinuxCNC and Mach3 take X, Y, Z if any of them moves, whichever tower they drive; then U, V, W.
+        if (mode == FeedMode.XyDistance) foreach (var g in new[] { "XYZ", "UVW" }) if (Of(g) > 1e-6) return Of(g);
+        return Math.Sqrt(dx * dx + dy * dy + du * du + dv * dv + dz * dz);
     }
 
     static IEnumerable<(char, double)> Words(string line, int n)

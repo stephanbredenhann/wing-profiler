@@ -33,11 +33,15 @@ public static class PartMaker
     /// <summary>Slot width for a stick that crosses the rib at an angle: it needs room for its slant through the rib's thickness.</summary>
     static double SlotWidth(Project p, Spar s, Station r)
     {
-        double h = 0.5, y0 = Math.Max(0, r.Y - h), y1 = Math.Min(p.HalfSpan, r.Y + h);
-        Station a = p.At(y0), b = p.At(y1);
-        double slope = (b.LeX + SparX(p, s, b) - a.LeX - SparX(p, s, a)) / (y1 - y0);
-        return s.Width * Math.Sqrt(1 + slope * slope) + p.Structure.RibThickness * Math.Abs(slope) + p.Structure.Clearance;
+        double k = Slope(p, s, r.Y); return s.Width * Math.Sqrt(1 + k * k) + p.Structure.RibThickness * Math.Abs(k) + p.Structure.Clearance;
     }
+
+    /// <summary>How far aft a spar runs for each millimetre along the span.</summary>
+    static double Slope(Project p, Spar s, double y)
+    {
+        double y0 = Math.Max(0, y - 0.5), y1 = Math.Min(p.HalfSpan, y + 0.5); return (Aft(p, s, y1) - Aft(p, s, y0)) / (y1 - y0);
+    }
+    static double Aft(Project p, Spar s, double y) { var r = p.At(y); return r.LeX + SparX(p, s, r); }
 
     public static (List<Part> Parts, List<RibResult> Ribs, List<string> Warnings) Build(Project p)
     {
@@ -123,6 +127,7 @@ public static class PartMaker
             double x = SparX(p, sp, r), w = SlotWidth(p, sp, r) / 2;
             if (x - w < 0 || x + w > c) { warn.Add($"{name}: a spar lies outside the rib."); continue; }
             double top = Up(x) - topSkin(x), low = Low(x) + bottomSkin(x), mid = (top + low) / 2 + sp.Offset, depth = sp.Height + slack;
+            if (top <= low) { warn.Add($"{name}: the sheeting leaves no wood at the spar near {x / c:P0} chord."); continue; }
             // Slots stand square to the building board even where the rib is twisted, so the spar is not wrung.
             P[] Square(double y0, double y1) => Geo.Rect(x - w, y0, x + w, y1).Select(q => q.Rotate(r.Twist, new(x, Math.Clamp(mid, low, top)))).ToArray();
             double left = top - low;
@@ -213,20 +218,23 @@ public static class PartMaker
     /// <summary>Spanwise web with slots that interlock with the rib slots (egg-crate). Drawn with its dihedral.</summary>
     static Part Web(Project p, Spar s, List<Station> ribs, string name)
     {
-        var st = p.Structure; double t = st.RibThickness + st.Clearance;
-        double y0 = p.HalfSpan * s.From / 100, y1 = p.HalfSpan * s.To / 100;
+        var st = p.Structure; double y0 = p.HalfSpan * s.From / 100, y1 = p.HalfSpan * s.To / 100;
+        var ys = ribs.Select(r => r.Y).Concat(p.Sections.Select(q => q.Y)).Append(y0).Append(y1).Where(y => y >= y0 - 1e-6 && y <= y1 + 1e-6).Select(y => Math.Round(y, 6)).Distinct().Order().ToArray();
+        // A web that also runs aft is longer than its span: add the difference bay by bay.
+        var extra = new double[ys.Length];
+        for (int i = 1; i < ys.Length; i++) { double span = (p.Lift(ys[i]) - p.Lift(ys[i - 1])).Length, aft = Aft(p, s, ys[i]) - Aft(p, s, ys[i - 1]); extra[i] = extra[i - 1] + Math.Sqrt(span * span + aft * aft) - span; }
         (P Top, P Low) Edge(double y)
         {
             var r = p.At(y); var o = r.Outline(); double x = SparX(p, s, r);
             double Skin(bool top) => st.Sheets.Where(h => Covers(p, h.From, h.To, y) && h.Side != (top ? SheetSide.Bottom : SheetSide.Top) && x >= h.Start / 100 * r.Chord && x <= h.End / 100 * r.Chord).Select(h => h.Thickness).DefaultIfEmpty(0).Max();
-            double lift = r.ToWing(new(x, 0)).Y; double a = p.Sections[p.PanelAt(y)].Dihedral; var at = p.Lift(y);
+            double lift = r.ToWing(new(x, 0)).Y; double a = p.Sections[p.PanelAt(y)].Dihedral; var at = p.Lift(y) + new P(Geo.Interp(ys, extra, y), 0);
             return (at + new P(0, Airfoil.Side(o, x, true) - Skin(true) + lift).Rotate(a), at + new P(0, Airfoil.Side(o, x, false) + Skin(false) + lift).Rotate(a));
         }
-        var ys = ribs.Select(r => r.Y).Concat(p.Sections.Select(q => q.Y)).Append(y0).Append(y1).Where(y => y >= y0 - 1e-6 && y <= y1 + 1e-6).Select(y => Math.Round(y, 6)).Distinct().Order().ToList();
         var edges = ys.Select(Edge).ToList();
         List<P[]> body = [[.. edges.Select(e => e.Low), .. edges.AsEnumerable().Reverse().Select(e => e.Top)]];
         body = Geo.Subtract(body, ribs.Where(r => Covers(p, s.From, s.To, r.Y)).Select(r =>
         {
+            double k = Slope(p, s, r.Y), t = st.RibThickness * Math.Sqrt(1 + k * k) + s.Width * Math.Abs(k) + st.Clearance;
             var (top, low) = Edge(r.Y); var up = (top - low).Unit; var side = new P(up.Y, -up.X) * (t / 2); var mid = P.Lerp(top, low, 0.5) + up * (st.Clearance / 2);
             return new[] { low - up * 50 - side, low - up * 50 + side, mid + side, mid - side };
         }));
@@ -242,22 +250,25 @@ public static class PartMaker
         return new(name, outer, [], Stroke.Lines(name[11..], new(-11, b.Y1 + 4), 4), thickness);
     }
 
+    /// <summary>shortcut: assumed diameter of a hand bow's wire, mm. Make it a setting if anyone uses a much thicker one.</summary>
+    const double Wire = 0.4;
+
     /// <summary>Upper and lower guides for cutting a foam core by hand with a bow, with numbered marks so two people stay in step.</summary>
     public static List<Part> FoamTemplates(Station r, string name, double kerf, double thickness, double run = 30)
     {
         var o = r.Outline(); int n = o.Length / 2; var res = new List<Part>();
         foreach (bool upper in new[] { true, false })
         {
-            int sign = upper ? 1 : -1; double d = kerf / 2;
+            int sign = upper ? 1 : -1; double d = Math.Max(0, kerf - Wire) / 2; // the wire melts foam beyond the guide it slides on, so the guide is larger than the core
             P[] edge = upper ? o[..(n + 1)].Reverse().ToArray() : o[n..]; // nose to tail
-            var line = edge.Select((q, i) => { var t = (edge[Math.Min(i + 1, edge.Length - 1)] - edge[Math.Max(i - 1, 0)]).Unit; return q - t.Left * (sign * d); }).ToArray();
+            var line = edge.Select((q, i) => { var t = (edge[Math.Min(i + 1, edge.Length - 1)] - edge[Math.Max(i - 1, 0)]).Unit; return q + t.Left * (sign * d); }).ToArray();
             double back = upper ? line.Min(q => q.Y) - 25 : line.Max(q => q.Y) + 25;
             P[] ring = [new(-run, back), new(-run, line[0].Y), .. line, new(r.Chord + run, line[^1].Y), new(r.Chord + run, back)];
             if (Geo.Area(ring) < 0) ring = ring.Reverse().ToArray();
             var marks = Stroke.Lines($"{name} {(upper ? "TOP" : "BOTTOM")}", new(r.Chord * 0.3, back + (upper ? 4 : -9)), 5);
             for (int i = 0; i <= 10; i++)
             {
-                double x = r.Chord * i / 10, y = Airfoil.Side(o, x, upper) - sign * d;
+                double x = r.Chord * i / 10, y = Airfoil.Side(o, x, upper) + sign * d;
                 marks.Add([new(x, y - sign * 1), new(x, y - sign * 5)]); marks.AddRange(Stroke.Lines($"{i}", new(x - 1, y - (upper ? 9.5 : -6.5)), 3));
             }
             res.Add(new($"{name} {(upper ? "top" : "bottom")}", Geo.Simplify(ring, 0.004, true), [], marks, thickness));

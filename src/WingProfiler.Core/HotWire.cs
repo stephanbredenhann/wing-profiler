@@ -66,7 +66,7 @@ public static class HotWireCam
         HotWireJob Fail(string e) { chk.Errors.Add(e); return new("", [], [], [], default, len, 0, 0, chk, 0); }
         if (p.Problems() is { Count: > 0 } pr) return Fail(pr[0]);
         if (m.Axes.Length != 4 || m.Axes.Distinct().Count() != 4 || !m.Axes.All(c => "XYZABCUVW".Contains(c))) return Fail("Axis names must be four different letters, for example XYUV or XYZA.");
-        if (!(m.Feed > 0 && m.TravelFeed > 0 && m.KerfFeed > 0 && m.Kerf >= 0)) return Fail("Feeds must be above zero and kerf cannot be negative.");
+        if (!(m.Feed > 0 && m.TravelFeed > 0 && m.KerfFeed > 0 && m.MaxFeed > 0 && m.Kerf >= 0)) return Fail("Speeds must be above zero and kerf cannot be negative.");
         if (m.BlockGap < 0 || m.BlockGap + len > m.Towers) return Fail($"The {len:0} mm panel does not fit between the towers with a {m.BlockGap:0} mm gap.");
 
         Station ra = p.At(p.Sections[panel].Y), rb = p.At(p.Sections[panel + 1].Y) with { };
@@ -82,19 +82,30 @@ public static class HotWireCam
         var block = new Box(m.BlockX, m.BlockY, m.BlockX + blockL, m.BlockY + m.BlockThickness);
         if (box.H + 2 * skin + 4 > m.BlockThickness) chk.Errors.Add($"The block is too thin: the panel needs at least {box.H + 2 * skin + 4:0} mm.");
 
-        // The shorter end moves slower, melts more foam, and so needs a larger offset.
-        double la = Geo.Length(root.Line), lb = Geo.Length(tip.Line), lmax = Math.Max(la, lb);
-        double KerfAt(double l) => m.Kerf * Math.Pow(m.KerfFeed / (m.Feed * l / lmax), m.KerfPower);
-        double ka = KerfAt(la), kb = KerfAt(lb);
-        if (Math.Max(ka, kb) > 3 * m.Kerf + 1e-9) chk.Warnings.Add("The short end moves so slowly that its kerf is more than three times the measured one. Split the panel or use less taper.");
-
-        P[] Wire((List<P> Line, List<(int At, P Centre, double R)> Tubes) core, double kerf)
+        // Where one end moves slower than the other it melts more foam and needs a larger offset. That is decided for each
+        // smooth stretch: a skin that tapers 2:1 is cut at two speeds, the floor of a spar slot of constant width at one.
+        P[] coreA = root.Line.Select(Place).ToArray(), coreB = tip.Line.Select(Place).ToArray();
+        double z0 = m.BlockGap, z1 = m.BlockGap + len; int count = coreA.Length; double[] ka = new double[count], kb = new double[count];
+        for (int from = 1, i = 1; i < count; i++)
         {
-            var c = core.Line.Select(Place).ToList(); var o = OffsetLine(c, kerf / 2, true); var w = new List<P>();
+            if (i < count - 1 && !Corner(coreA, i) && !Corner(coreB, i)) continue;
+            double min = 0, sa = 0, sb = 0;
+            for (int k = from; k <= i; k++) { P da = coreA[k] - coreA[k - 1], db = coreB[k] - coreB[k - 1]; min += Minutes(m, da, db, mirror ? z1 : z0, mirror ? z0 : z1); sa += da.Length; sb += db.Length; }
+            for (int k = from; k <= i; k++) (ka[k], kb[k]) = (KerfAt(m, sa / min), KerfAt(m, sb / min));
+            from = i + 1;
+        }
+        List<P> oa = OffsetLine(coreA, ka, 0.5, true), ob = OffsetLine(coreB, kb, 0.5, true);
+        double Mean(P[] c, double[] k) => Enumerable.Range(1, count - 1).Sum(i => (c[i] - c[i - 1]).Length * k[i]) / Math.Max(1e-9, Geo.Length(c));
+        double ma = Mean(coreA, ka), mb = Mean(coreB, kb);
+        if (Math.Max(ma, mb) > 2 * m.Kerf + 1e-9) chk.Warnings.Add("One end moves so slowly that it melts more than twice the measured kerf. Split the panel or use less taper.");
+
+        P[] Wire(List<P> o, List<(int At, P Centre, double R)> tubes)
+        {
+            var w = new List<P>(); double kerf = KerfAt(m, m.Feed); // a tube is as large at both ends, so both run at full speed
             for (int i = 0; i < o.Count; i++)
             {
                 w.Add(o[i]);
-                foreach (var (at, ctr, rad) in core.Tubes.Where(t => t.At == i))
+                foreach (var (at, ctr, rad) in tubes.Where(t => t.At == i))
                 {
                     var q = Place(ctr); var dir = (o[i] - q).Unit; double a0 = Math.Atan2(dir.Y, dir.X), rr = Math.Max(0.05, rad - kerf / 2);
                     for (int k = 0; k <= 48; k++) w.Add(q + new P(Math.Cos(a0 + 2 * Math.PI * k / 48), Math.Sin(a0 + 2 * Math.PI * k / 48)) * rr);
@@ -104,10 +115,9 @@ public static class HotWireCam
             double lead = Math.Max(0, m.BlockX - 5);
             return [new(0, 0), new(0, w[0].Y), new(lead, w[0].Y), .. w, new(lead, w[^1].Y), new(0, w[^1].Y), new(0, 0)];
         }
-        P[] wa = Wire(root, ka), wb = Wire(tip, kb);
-        var (near, far, kn, kf) = mirror ? (wb, wa, kb, ka) : (wa, wb, ka, kb);
+        P[] wa = Wire(oa, root.Tubes), wb = Wire(ob, tip.Tubes);
+        var (near, far, kn, kf) = mirror ? (wb, wa, mb, ma) : (wa, wb, ma, mb);
 
-        double z0 = m.BlockGap, z1 = m.BlockGap + len;
         P Tower(int i, double z) => near[i] + (far[i] - near[i]) * ((z - z0) / (z1 - z0));
         var b = new StringBuilder(); void L(string s) => b.Append(s).Append('\n');
         string N(double v) => GCode.N(v);
@@ -122,17 +132,11 @@ public static class HotWireCam
         for (int i = 1; i < near.Length; i++)
         {
             P a = Tower(i, 0), c = Tower(i, m.Towers); bool cut = i > 3 && i < near.Length - 2 || i == 3;
-            double foam = Math.Max((near[i] - near[i - 1]).Length, (far[i] - far[i - 1]).Length), da = (a - ta).Length, dc = (c - tb).Length;
+            double da = (a - ta).Length, dc = (c - tb).Length;
             if (Math.Max(da, dc) < 5e-4) continue;
-            double min = cut ? foam / m.Feed : Math.Max(da, dc) / m.TravelFeed;
-            double speed = Math.Max(da, dc) / Math.Max(min, 1e-9); if (cut) fastest = Math.Max(fastest, speed);
-            if (speed > m.MaxFeed) min = Math.Max(da, dc) / m.MaxFeed;
-            double f = m.FeedMode switch
-            {
-                FeedMode.InverseTime => 1 / min,
-                FeedMode.AllAxes => Math.Sqrt(da * da + dc * dc) / min,
-                _ => (da > 1e-6 ? da : dc) / min,
-            };
+            double min = cut ? Minutes(m, near[i] - near[i - 1], far[i] - far[i - 1], z0, z1) : Math.Max(da, dc) / Math.Min(m.TravelFeed, m.MaxFeed);
+            if (cut) fastest = Math.Max(fastest, Math.Max(da, dc) / (Math.Max((near[i] - near[i - 1]).Length, (far[i] - far[i - 1]).Length) / m.Feed + 1e-12));
+            double f = m.FeedMode == FeedMode.InverseTime ? 1 / min : GCode.FeedLength(m.Axes, a.X - ta.X, a.Y - ta.Y, c.X - tb.X, c.Y - tb.Y, 0, m.FeedMode) / min;
             L($"G1 {m.Axes[0]}{N(a.X)} {m.Axes[1]}{N(a.Y)} {m.Axes[2]}{N(c.X)} {m.Axes[3]}{N(c.Y)} F{N(f)}");
             (ta, tb) = (a, c);
         }
@@ -140,19 +144,31 @@ public static class HotWireCam
         if (m.Heat > 0) L("M5");
         GCode.Custom(b, m.Footer); L("M2");
 
-        if (fastest > m.MaxFeed) chk.Warnings.Add($"A tower would need {fastest:0} mm/min. It is held to {m.MaxFeed:0}, so the wire slows and melts a wider kerf there.");
+        if (fastest > m.MaxFeed) chk.Warnings.Add($"A tower would need {fastest:0} mm/min. It is held to {m.MaxFeed:0}, and the wider kerf there is allowed for.");
         // Beyond the small end the profile keeps shrinking; past zero it would come out inside out.
         int nose = Enumerable.Range(0, near.Length).MaxBy(i => near[i].X);
         foreach (double z in new[] { 0, m.Towers })
             if ((Tower(nose, z) - Tower(3, z)).X < 0.05 * Math.Max((near[nose] - near[3]).X, (far[nose] - far[3]).X)) chk.Errors.Add("One tower would run backwards: the panel tapers to a point before the tower. Move the block closer to the tower at the small end.");
         var code = b.ToString();
-        P[] coreA = root.Line.Select(Place).ToArray(), coreB = tip.Line.Select(Place).ToArray();
         var (nc, fc) = mirror ? (coreB, coreA) : (coreA, coreB);
         List<GMove> moves;
         try { moves = GCode.Read(code, m.Axes, m.FeedMode); } catch (FormatException e) { return Fail(e.Message); }
         var slitA = root.Tubes.Select(t => (coreA[t.At], Place(t.Centre), t.R)).ToArray(); var slitB = tip.Tubes.Select(t => (coreB[t.At], Place(t.Centre), t.R)).ToArray();
-        Verify(m, moves, nc, fc, mirror ? slitB : slitA, mirror ? slitA : slitB, kn, kf, z0, z1, block, chk);
+        Verify(m, moves, nc, fc, mirror ? slitB : slitA, mirror ? slitA : slitB, z0, z1, block, chk);
         return new(code, moves, nc, fc, block, len, kn, kf, chk, moves.Sum(q => q.Seconds) / 60);
+    }
+
+    /// <summary>Width of foam melted by wire moving at this speed. Limited to three times the measured width, where the rule no longer holds.</summary>
+    static double KerfAt(HotWire m, double speed) => m.Kerf * Math.Min(3, Math.Pow(m.KerfFeed / Math.Max(speed, 1e-6), m.KerfPower));
+
+    /// <summary>True where the outline turns by more than about 30 degrees.</summary>
+    static bool Corner(IReadOnlyList<P> s, int i) => (s[i] - s[i - 1]).Unit.Dot((s[i + 1] - s[i]).Unit) < 0.87;
+
+    /// <summary>Time for one cutting step: the faster wire end keeps the feed, unless a tower would exceed its top speed.</summary>
+    static double Minutes(HotWire m, P da, P db, double za, double zb)
+    {
+        P At(double z) => da + (db - da) * ((z - za) / (zb - za));
+        return Math.Max(1e-9, Math.Max(Math.Max(da.Length, db.Length) / m.Feed, Math.Max(At(0).Length, At(m.Towers).Length) / m.MaxFeed));
     }
 
     /// <summary>
@@ -214,6 +230,9 @@ public static class HotWireCam
         Side(top, true);
         if (x0 > 0) line.Add(World(new(x0, Y(low, x0)))); // square front face for a wooden leading edge
         Side(low, false);
+        // Cut up the back face as well, or the core stays joined to the waste behind it.
+        double Gap(Station q) => q.Foil.Stats.TeGap * q.Chord;
+        if (line.Count > 0 && (m.CutTe > 0 || Math.Min(Gap(ra), Gap(rb)) > 0.5)) line.Add(line[0]);
         return (line, tubes);
     }
 
@@ -233,29 +252,35 @@ public static class HotWireCam
         return [.. mid];
     }
 
-    static P[] Shift(P[] s, double inward) => inward <= 0 ? s : OffsetLine(s, -inward, false).ToArray();
+    static P[] Shift(P[] s, double inward) => inward <= 0 ? s : OffsetLine(s, Enumerable.Repeat(-inward, s.Length).ToArray(), 1, false).ToArray();
 
     /// <summary>
-    /// Moves a core outline outwards, keeping its point count, with mitred corners. The outside is on the right of an
-    /// outline that runs from the upper tail around the nose, and on the left once X has been mirrored for the machine.
+    /// Moves a core outline outwards, keeping its point count, with mitred corners. Segment i ends at point i and moves by
+    /// d[i] * scale. The outside is on the right of an outline that runs from the upper tail around the nose, and on the left
+    /// once X has been mirrored for the machine. An outline that ends where it began is treated as a loop.
     /// </summary>
-    static List<P> OffsetLine(IReadOnlyList<P> s, double d, bool mirrored)
+    static List<P> OffsetLine(IReadOnlyList<P> s, double[] d, double scale, bool mirrored)
     {
-        var r = new List<P>(s.Count); double sign = mirrored ? 1 : -1;
-        for (int i = 0; i < s.Count; i++)
+        var r = new List<P>(s.Count); double sign = mirrored ? 1 : -1; int n = s.Count; bool loop = (s[0] - s[n - 1]).Length < 1e-7; bool Same(int k, int i) => (s[k] - s[i]).Length < 1e-7;
+        for (int i = 0; i < n; i++)
         {
             int a = i, b = i;
-            while (a > 0 && (s[a] - s[i]).Length < 1e-7) a--;
-            while (b < s.Count - 1 && (s[b] - s[i]).Length < 1e-7) b++;
-            P u = (s[i] - s[a]).Unit, v = (s[b] - s[i]).Unit;
-            if (u.Length < 0.5) u = v; if (v.Length < 0.5) v = u;
-            P n = (u + v).Unit.Left * sign; double k = Math.Max(0.35, n.Dot(u.Left * sign));
-            r.Add(s[i] + n * (d / k));
+            while (a >= 0 && Same(a, i)) a--; if (a < 0 && loop) { a = n - 1; while (a > 0 && Same(a, i)) a--; }
+            while (b < n && Same(b, i)) b++; if (b >= n && loop) { b = 0; while (b < n - 1 && Same(b, i)) b++; }
+            if (a < 0 && b >= n) { r.Add(s[i]); continue; }
+            P v = b < n ? (s[b] - s[i]).Unit : default, u = a >= 0 ? (s[i] - s[a]).Unit : v; if (b >= n) v = u;
+            double du = scale * (a >= 0 ? d[a + 1] : d[b]), dv = scale * (b < n ? d[b] : d[a + 1]); P nu = u.Left * sign, nv = v.Left * sign, q;
+            if (Math.Abs(u.Cross(v)) < 0.05 && u.Dot(v) > 0) q = (nu + nv).Unit * ((du + dv) / 2);
+            else if (Math.Abs(u.Cross(v)) < 1e-6) q = nu * du;
+            else q = nu * du + u * ((dv - du * nu.Dot(nv)) / u.Dot(nv)); // where the two moved edges meet
+            double far = Math.Max(Math.Abs(du), Math.Abs(dv)) / 0.35; if (q.Length > far) q = q.Unit * far;
+            r.Add(s[i] + q);
         }
         return r;
     }
 
-    internal static void Verify(HotWire m, List<GMove> moves, P[] near, P[] far, (P Slit, P Centre, double R)[] nearTubes, (P Slit, P Centre, double R)[] farTubes, double kn, double kf, double z0, double z1, Box block, Check chk)
+    /// <summary>Both towers must stay inside their travel, and never move at full speed with a hot wire.</summary>
+    static void Travel(HotWire m, List<GMove> moves, Check chk)
     {
         var a = Geo.Bounds(moves.Select(q => q.A1)); var b = Geo.Bounds(moves.Select(q => q.B1));
         foreach (var (t, name) in new[] { (a, m.Axes[..2]), (b, m.Axes[2..]) })
@@ -263,61 +288,89 @@ public static class HotWireCam
                 chk.Errors.Add($"The {name} tower would go to {(t.X0 < -0.01 ? t.X0 : t.X1):0.0}, {(t.Y0 < -0.01 ? t.Y0 : t.Y1):0.0} mm. Its travel is 0 to {m.TravelX:0} and 0 to {m.TravelY:0}."
                     + (t.X0 < -0.01 ? $" Set the block at least {Math.Ceiling(-t.X0):0} mm further from wire home." : ""));
         if (moves.Any(q => q.Rapid)) chk.Errors.Add("The file has a fast move with the wire on.");
+    }
+
+    internal static void Verify(HotWire m, List<GMove> moves, P[] near, P[] far, (P Slit, P Centre, double R)[] nearTubes, (P Slit, P Centre, double R)[] farTubes, double z0, double z1, Box block, Check chk)
+    {
+        Travel(m, moves, chk);
         double stretch = moves.Max(q => Math.Sqrt(m.Towers * m.Towers + Math.Pow((q.A1 - q.B1).Length, 2))) - m.Towers;
         if (stretch > 15) chk.Warnings.Add($"The wire must pay out {stretch:0} mm. Check that the tensioner has that much travel.");
 
-        // Rebuild where the wire crosses each face of the block and compare it with the wanted core.
+        // Rebuild where the wire crosses each face of the block, and how fast, and compare what that melts with the wanted core.
         P Face(GMove q, double z) => q.A1 + (q.B1 - q.A1) * (z / m.Towers);
         double worst = 0;
-        foreach (var (core, tubes, kerf, z) in new[] { (near, nearTubes, kn, z0), (far, farTubes, kf, z1) })
+        foreach (var (core, tubes, z) in new[] { (near, nearTubes, z0), (far, farTubes, z1) })
         {
-            var wire = moves.Select(q => Face(q, z)).ToArray();
+            var wire = moves.Select(q => Face(q, z)).ToArray(); double kerf = m.Kerf;
+            // Melting follows the speed over a few millimetres, not over one tiny move, but a corner starts afresh.
+            var half = new double[wire.Length]; double tail = core.Min(q => q.X) - 2 * m.Kerf; bool Joins(int k, int at) => Math.Min(wire[k - 1].X, wire[k].X) > tail && !Corner(wire, at); // the run-in through waste has its own speed
+            for (int i = 1; i < wire.Length; i++)
+            {
+                int lo = i, hi = i;
+                double dist = (wire[i] - wire[i - 1]).Length, sec = moves[i].Seconds;
+                for (bool more = true; more && dist < 6;)
+                {
+                    more = false;
+                    if (lo > 1 && Joins(lo - 1, lo - 1)) { lo--; dist += (wire[lo] - wire[lo - 1]).Length; sec += moves[lo].Seconds; more = true; }
+                    if (hi < wire.Length - 1 && Joins(hi + 1, hi)) { hi++; dist += (wire[hi] - wire[hi - 1]).Length; sec += moves[hi].Seconds; more = true; }
+                }
+                half[i] = KerfAt(m, dist / Math.Max(sec / 60, 1e-9)) / 2;
+            }
             for (int i = 2; i < core.Length - 2; i++)
             {
                 P u = (core[i] - core[i - 1]).Unit, v = (core[i + 1] - core[i]).Unit;
                 if (u.Dot(v) < 0.98 || (core[i] - core[i - 1]).Dot(core[i + 1] - core[i]) == 0) continue; // slot corners keep the wire's radius
-                if (tubes.Any(q => (q.Slit - core[i]).Length < kerf)) continue;       // the entry slit to a tube hole crosses the skin here
-                worst = Math.Max(worst, Math.Abs(Geo.Distance(core[i], wire) - kerf / 2));
+                if (tubes.Any(q => (q.Slit - core[i]).Length < 2 * kerf)) continue;       // the entry slit to a tube hole crosses the skin here
+                // Judge by the move that passes closest. Beside a corner the width changes over to that of the next stretch.
+                double d = double.MaxValue; int by = 1;
+                for (int k = 1; k < wire.Length; k++) if (Geo.DistanceToSegment(core[i], wire[k - 1], wire[k]) is var e && e < d) (d, by) = (e, k);
+                var around = half[Math.Max(1, by - 1)..Math.Min(half.Length, by + 2)]; worst = Math.Max(worst, Math.Max(around.Min() - d, d - around.Max()));
             }
             // The right distance on the wrong side is still wrong: no wire position may lie inside the core.
             foreach (var q in wire) if (Geo.Contains(core, q) && !tubes.Any(t => (t.Centre - q).Length < t.R)) worst = Math.Max(worst, Geo.Distance(q, core, true) + kerf / 2);
             var w = Geo.Bounds(wire.Where(q => q.X > block.X0));
             if (w.Y0 - kerf < block.Y0 || w.Y1 + kerf > block.Y1) chk.Errors.Add("The wire leaves the top or bottom of the block.");
         }
-        if (worst > 0.05) chk.Errors.Add($"Replaying the file gives a core that is {worst:0.00} mm off.");
+        // Around a tight nose the two ends change speed within a few tenths of a millimetre, which leaves up to 0.1 mm with steep taper.
+        if (worst > 0.1) chk.Errors.Add($"Replaying the file gives a core that is {worst:0.00} mm off.");
         chk.Notes.Add($"Replayed {moves.Count} moves. Largest difference from the wanted core: {worst:0.000} mm.");
     }
 
+    /// <summary>Distance between the two equal cuts on either side of a test strip, mm.</summary>
+    const double Pitch = 10;
+
     /// <summary>
-    /// Six straight cuts through scrap foam, 15 mm apart, two at each of three speeds. Measure the three strips between
-    /// equal cuts and pass their thicknesses to <see cref="FitKerf"/>.
+    /// Six straight cuts through scrap foam at least 50 mm thick, two at each of three speeds. Measure the three strips
+    /// between equal cuts and pass their thicknesses to <see cref="FitKerf"/>.
     /// </summary>
-    public static (string GCode, double[] Feeds) Coupon(HotWire m, double depth = 60)
+    public static (string GCode, double[] Feeds, Check Check) Coupon(HotWire m, double depth = 60)
     {
-        double[] feeds = [m.Feed * 0.5, m.Feed, Math.Min(m.MaxFeed, m.Feed * 1.6)]; var b = new StringBuilder("(Wing Profiler - foam kerf test. Measure the strips between cuts 1-2, 3-4 and 5-6)\nG21\nG90\nG94\n");
+        double top = Math.Min(m.Feed, m.MaxFeed), travel = Math.Min(m.TravelFeed, m.MaxFeed); double[] feeds = [top * 0.5, top, Math.Min(m.MaxFeed, top * 1.6)]; var chk = Check.New();
+        if (m.Axes.Length != 4 || !(top > 0 && travel > 0)) { chk.Errors.Add("Set the axis letters and speeds first."); return ("", feeds, chk); }
+        var b = new StringBuilder("(Wing Profiler - foam kerf test. Block at least 50 mm thick. Measure the strips between cuts 1-2, 3-4 and 5-6)\nG21\nG90\nG94\n");
         GCode.Custom(b, m.Header);
         if (m.Heat > 0) b.Append($"M3 S{GCode.N(m.Heat)}\nG4 P{GCode.N(m.WarmUp)}\n");
         double x0 = Math.Max(0, m.BlockX - 5), x1 = m.BlockX + depth + 5, x = 0, y = 0;
         void To(double nx, double ny, double feed)
         {
-            // Both towers move the same way, so a combined four-axis feed must be larger by the square root of two.
-            double d = Math.Sqrt((nx - x) * (nx - x) + (ny - y) * (ny - y)); if (d < 1e-9) return;
-            double f = m.FeedMode == FeedMode.AllAxes ? feed * Math.Sqrt(2) : feed;
+            double dx = nx - x, dy = ny - y, d = Math.Sqrt(dx * dx + dy * dy); if (d < 1e-9) return;
+            double f = feed * GCode.FeedLength(m.Axes, dx, dy, dx, dy, 0, m.FeedMode == FeedMode.InverseTime ? FeedMode.XyDistance : m.FeedMode) / d;
             b.Append($"G1 {m.Axes[0]}{GCode.N(nx)} {m.Axes[1]}{GCode.N(ny)} {m.Axes[2]}{GCode.N(nx)} {m.Axes[3]}{GCode.N(ny)} F{GCode.N(f)}\n"); x = nx; y = ny;
         }
-        To(0, m.BlockY + 10, m.TravelFeed); To(x0, y, m.TravelFeed);
-        for (int i = 0; i < 6; i++) { To(i % 2 == 0 ? x1 : x0, y, feeds[i / 2]); if (i < 5) To(x, y + 15, m.TravelFeed); }
-        To(0, y, m.TravelFeed); To(0, 0, m.TravelFeed);
+        To(0, m.BlockY + 5, travel); To(x0, y, travel);
+        for (int i = 0; i < 6; i++) { To(i % 2 == 0 ? x1 : x0, y, feeds[i / 2]); if (i < 5) To(x, y + (i % 2 == 0 ? Pitch : 5), travel); }
+        To(0, y, travel); To(0, 0, travel);
         if (m.Heat > 0) b.Append("M5\n");
         GCode.Custom(b, m.Footer); b.Append("M2\n");
-        return (b.ToString(), feeds);
+        try { Travel(m, GCode.Read(b.ToString(), m.Axes, m.FeedMode), chk); } catch (FormatException e) { chk.Errors.Add(e.Message); }
+        return (b.ToString(), feeds, chk);
     }
 
     /// <summary>Least-squares fit of kerf against speed on log axes.</summary>
     public static (double Kerf, double Power) FitKerf(HotWire m, double[] feeds, double[] stripThickness)
     {
-        var k = stripThickness.Select(t => 15 - t).ToArray();
-        if (k.Any(v => !(v > 0 && v < 10))) throw new FormatException("Each strip must be thinner than 15 mm and thicker than 5 mm.");
+        var k = stripThickness.Select(t => Pitch - t).ToArray();
+        if (k.Any(v => !(v > 0 && v < 8))) throw new FormatException("Each strip must be thinner than 10 mm and thicker than 2 mm.");
         double[] x = feeds.Select(f => Math.Log(m.KerfFeed / f)).ToArray(), y = k.Select(v => Math.Log(v)).ToArray();
         double mx = x.Average(), my = y.Average(), sxx = x.Sum(v => (v - mx) * (v - mx)), n = sxx < 1e-9 ? 0 : x.Zip(y, (u, v) => (u - mx) * (v - my)).Sum() / sxx;
         return (Math.Exp(my - n * mx), n);

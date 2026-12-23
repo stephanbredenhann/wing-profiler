@@ -223,6 +223,25 @@ public class CamTests
         Assert.Contains(RouterCam.Generate(p.Router, sheet, 2, "t").Check.Errors, e => e.Contains("narrower"));
     }
 
+    [Fact]
+    public void Swept_web_is_as_long_as_the_spar_it_replaces()
+    {
+        var p = Project.New(); p.Sections = [new() { Chord = 200, Airfoil = p.Sections[0].Airfoil, Bays = 4 }, new() { Y = 400, Chord = 200, LeX = 300, Airfoil = p.Sections[0].Airfoil }]; p.Structure.Spars = [new() { Kind = SparKind.SlottedWeb, Width = 3, Root = 30, Tip = 30 }];
+        var web = PartMaker.Build(p).Parts.Single(q => q.Name.StartsWith('W')); Assert.Equal(500, web.Bounds.W, 1);
+    }
+
+    [Fact]
+    public void Hand_guides_are_larger_than_the_core()
+    {
+        var p = Project.New(); var r = p.At(0); var top = PartMaker.FoamTemplates(r, "ROOT", 1.2, 2)[0]; Assert.Equal(Geo.Bounds(r.Outline()).Y1 + 0.4, top.Bounds.Y1, 0.02);
+    }
+
+    [Fact]
+    public void Sheeting_thicker_than_the_rib_warns_instead_of_failing()
+    {
+        var p = Project.New(); foreach (var s in p.Sections) s.Chord = 100; p.Structure.Sheets = [new() { Thickness = 8, Start = 0, End = 60 }]; Assert.Contains(PartMaker.Build(p).Warnings, w => w.Contains("no wood"));
+    }
+
     [Fact] // the checker must catch damage it did not cause
     public void Replay_catches_a_shifted_line_a_small_bed_and_a_rapid_through_wood()
     {
@@ -283,21 +302,61 @@ public class CamTests
     public void Hot_wire_replay_catches_a_damaged_file()
     {
         var p = Project.New(); var j = HotWireCam.Generate(p, 0, false); var m = p.HotWire;
-        Check Try(string code) { var c = Check.New(); HotWireCam.Verify(m, GCode.Read(code), j.NearCore, j.FarCore, [], [], j.NearKerf, j.FarKerf, m.BlockGap, m.BlockGap + j.PanelLength, j.Block, c); return c; }
+        Check Try(string code) { var c = Check.New(); HotWireCam.Verify(m, GCode.Read(code), j.NearCore, j.FarCore, [], [], m.BlockGap, m.BlockGap + j.PanelLength, j.Block, c); return c; }
         Assert.True(Try(j.GCode).Ok);
         var flipped = j with { NearCore = j.NearCore.Select(q => q with { Y = q.Y + 2 }).ToArray() };
-        var c2 = Check.New(); HotWireCam.Verify(m, j.Moves, flipped.NearCore, j.FarCore, [], [], j.NearKerf, j.FarKerf, m.BlockGap, m.BlockGap + j.PanelLength, j.Block, c2); Assert.False(c2.Ok);
+        var c2 = Check.New(); HotWireCam.Verify(m, j.Moves, flipped.NearCore, j.FarCore, [], [], m.BlockGap, m.BlockGap + j.PanelLength, j.Block, c2); Assert.False(c2.Ok);
         Assert.False(Try(j.GCode.Replace(" U", " A")).Ok); // second tower's X never moves
         Assert.False(Try(string.Join('\n', j.GCode.Split('\n').Where((l, i) => i is < 60 or > 75))).Ok); // lost lines
+    }
+
+    [Theory] [InlineData("G92 X0")] [InlineData("G53 G0 X9")] [InlineData("M98 P1")] [InlineData("M2")]
+    public void Own_lines_the_checker_cannot_follow_are_refused(string line)
+    {
+        var p = Project.New(); p.HotWire.Header = line; Assert.False(HotWireCam.Generate(p, 0, false).Check.Ok);
+        var (sheet, q) = Sheet(CutterKind.Router, 2); q.Router.Header = line; Assert.False(RouterCam.Generate(q.Router, sheet, 2, "t").Check.Ok);
+    }
+
+    [Fact]
+    public void Dangerous_router_and_laser_settings_are_refused()
+    {
+        bool Ok(CutterKind k, Action<Router> f) { var (sheet, p) = Sheet(k, 2); f(p.Router); return RouterCam.Generate(p.Router, sheet, 2, "t").Check.Ok; }
+        Assert.True(Ok(CutterKind.Router, _ => { })); Assert.False(Ok(CutterKind.Router, m => m.Power = 0)); Assert.False(Ok(CutterKind.Router, m => m.Footer = "G0 Z-50"));
+        Assert.False(Ok(CutterKind.Router, m => m.Footer = "G1 Z-50 F100")); Assert.False(Ok(CutterKind.Laser, m => m.EngravePower = m.Power)); Assert.False(Ok(CutterKind.Laser, m => m.Power = 0));
+    }
+
+    [Fact]
+    public void Xy_feed_follows_the_axis_letters()
+    {
+        Assert.Equal(5, GCode.FeedLength("UVXY", 10, 0, 5, 0, 0, FeedMode.XyDistance), 1e-9); Assert.Equal(10, GCode.FeedLength("XYUV", 10, 0, 5, 0, 0, FeedMode.XyDistance), 1e-9); Assert.Equal(5, GCode.FeedLength("XYUV", 0, 0, 5, 0, 0, FeedMode.XyDistance), 1e-9);
+    }
+
+    [Fact] // both ends of a slot floor move at the same speed, so the narrow end must not get the skin's larger offset there
+    public void Slot_floor_gets_its_own_kerf()
+    {
+        var p = Project.New(); p.HotWire.Towers = 700; p.HotWire.BlockGap = 50; p.Sections[2].Chord = 100; p.Sections[2].Twist = 0; p.Sections[1].Dihedral = 0; p.Structure.Spars = [new() { Kind = SparKind.TopStrip, Width = 10, Height = 4, Root = 30, Tip = 30, Straight = false }];
+        var j = HotWireCam.Generate(p, 1, false); Assert.True(j.Check.Ok, string.Join("|", j.Check.Errors)); double z = (p.HotWire.BlockGap + j.PanelLength) / p.HotWire.Towers;
+        // The floor is the pair of core points 10 mm (plus clearance) apart; the wire above it runs half a kerf higher.
+        int i = Enumerable.Range(1, j.FarCore.Length - 1).Where(k => j.FarCore[k].X < j.Block.X1 - 5).MinBy(k => Math.Abs((j.FarCore[k] - j.FarCore[k - 1]).Length - 10 - p.Structure.Clearance)); var mid = P.Lerp(j.FarCore[i - 1], j.FarCore[i], 0.5);
+        var wire = j.Moves.Select(q => P.Lerp(q.A1, q.B1, z)).ToArray(); Assert.Equal(0.6, Geo.Distance(mid, wire), 0.03);
+        Assert.True(j.FarKerf > 1.5);
+    }
+
+    [Fact]
+    public void Trailing_edge_stock_is_cut_free()
+    {
+        var p = Project.New(); p.HotWire.CutTe = 20; var j = HotWireCam.Generate(p, 0, false); Assert.True(j.Check.Ok); double z = p.HotWire.BlockGap / p.HotWire.Towers;
+        double back = Geo.Bounds(j.NearCore).X0; var wire = j.Moves.Select(q => P.Lerp(q.A1, q.B1, z)).ToArray(); double low = j.NearCore.Where(q => q.X < back + 0.01).Min(q => q.Y), high = j.NearCore.Where(q => q.X < back + 0.01).Max(q => q.Y);
+        Assert.True(high - low > 2); Assert.True(Geo.Distance(new P(back, (low + high) / 2), wire) < 0.7); // a cut runs up the back face
     }
 
     [Fact]
     public void Kerf_fit_recovers_known_foam()
     {
-        var m = new HotWire(); var (code, feeds) = HotWireCam.Coupon(m); Assert.NotEmpty(GCode.Read(code));
-        var (k, n) = HotWireCam.FitKerf(m, feeds, feeds.Select(f => 15 - 1.4 * Math.Pow(300 / f, 0.7)).ToArray());
+        var m = new HotWire(); var (code, feeds, ok) = HotWireCam.Coupon(m); Assert.True(ok.Ok); m.TravelX = 100; Assert.False(HotWireCam.Coupon(m).Check.Ok);
+        var (k, n) = HotWireCam.FitKerf(m, feeds, feeds.Select(f => 10 - 1.4 * Math.Pow(300 / f, 0.7)).ToArray());
         Assert.Equal(1.4, k, 1e-6); Assert.Equal(0.7, n, 1e-6);
-        Assert.Throws<FormatException>(() => HotWireCam.FitKerf(m, feeds, [15, 14, 13]));
+        Assert.Throws<FormatException>(() => HotWireCam.FitKerf(m, feeds, [10, 9, 8]));
     }
 
     [Fact]
