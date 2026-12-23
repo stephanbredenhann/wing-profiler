@@ -33,13 +33,9 @@ public sealed class CutPage : IPage
         if (_mode == 0)
         {
             bool laser = m.Kind == CutterKind.Laser;
-            box.Children.Add(Ui.Group("Presets", [.. Stored("Machine preset", "Cutter", () => p.Router, v => p.Router = v), .. Stored("Material preset", laser ? "Laser" : "Router", () => p.Router, v => p.Router = v)]));
+            box.Children.Add(Ui.Group("Presets", [.. Stored("Machine preset", "Cutter", () => p.Router, v => { var kind = v.Kind; v.Kind = p.Router.Kind; if (kind != v.Kind) Switch(v, kind); p.Router = v; }), .. Stored("Material preset", laser ? "Laser" : "Router", () => p.Router, v => p.Router = v)]));
             box.Children.Add(Ui.Group("Parts to cut", Ui.Choice("Cut", () => _which, v => { _which = v; Refresh(); }, [(0, "Whole wing"), (1, "One wing half"), (2, "Ribs only"), (3, "Gauges only"), (4, "My own numbers")]), _own.Free()));
-            box.Children.Add(Ui.Group("Machine", [Ui.Choice("Cutter", () => m.Kind, v =>
-                {
-                    var last = Doc.Settings.Cutters; last[m.Kind] = [m.Tool, m.Feed, m.Power, m.Gap]; m.Kind = v; Doc.Settings.Save();
-                    (m.Tool, m.Feed, m.Power, m.Gap) = last.TryGetValue(v, out var q) && q is [var a, var b, var c, var d] ? (a, b, c, d) : v == CutterKind.Laser ? (0.15, 600, 800, 3) : (1.5, 500, 10000, 5);
-                }, [(CutterKind.Laser, "Laser"), (CutterKind.Router, "Router")], null, true),
+            box.Children.Add(Ui.Group("Machine", [Ui.Choice("Cutter", () => m.Kind, v => Switch(m, v), [(CutterKind.Laser, "Laser"), (CutterKind.Router, "Router")], null, true),
                 Ui.Number(laser ? "Slit width (kerf)" : "Tool diameter", () => m.Tool, v => m.Tool = v, Unit.SmallMm, 0.01, 20, laser ? 0.01 : 0.1, "The path is moved outwards by half of this, so parts come out the right size."), Ui.Number("Cutting speed", () => m.Feed, v => m.Feed = v, Unit.Feed, 1, 30000, 50),
                 Ui.Number(laser ? "Cutting power, S" : "Spindle speed, S", () => m.Power, v => m.Power = v, Unit.None, 0, 60000, 10),
                 .. laser ? new[] { Ui.Number("Passes", () => m.Passes, v => m.Passes = (int)Math.Round(v), Unit.None, 1, 20, 1), Ui.Number("Engraving power, S", () => m.EngravePower, v => m.EngravePower = v, Unit.None, 0, 60000, 10), Ui.Number("Engraving speed", () => m.EngraveFeed, v => m.EngraveFeed = v, Unit.Feed, 1, 60000, 100) }
@@ -100,6 +96,13 @@ public sealed class CutPage : IPage
             return (All: b.Parts, b.Warnings, Jobs: jobs, Missing: missing, Wanted: wanted.Sum(q => q.Quantity));
         }, r => { _right.IsEnabled = true; (_all, _warnings, _sheets, _missing, _wanted) = r; _sheet = Math.Clamp(_sheet, 0, Math.Max(0, _sheets.Count - 1)); PickSheet(); OwnNumbers(); _flat.InvalidateVisual(); RightFlat(); }, Fail);
         void Fail(Exception e) { _right.IsEnabled = true; _sheets = []; _hot = null; _setup = null; _right.Content = Ui.Group("Checks", Ui.Text(e.Message, "bad", TextWrapping.Wrap)); }
+    }
+
+    /// <summary>A laser's cut width and speed are wrong for a router, so each keeps its own.</summary>
+    static void Switch(Router m, CutterKind to)
+    {
+        var last = Doc.Settings.Cutters; last[m.Kind] = [m.Tool, m.Feed, m.Power, m.Gap]; m.Kind = to; Doc.Settings.Save();
+        (m.Tool, m.Feed, m.Power, m.Gap) = last.TryGetValue(to, out var q) && q is [var a, var b, var c, var d] ? (a, b, c, d) : to == CutterKind.Laser ? (0.15, 600, 800, 3) : (1.5, 500, 10000, 5);
     }
 
     /// <summary>One field for each part, for cutting a few again.</summary>
@@ -178,7 +181,7 @@ public sealed class CutPage : IPage
         _right.Content = new StackPanel { Spacing = 12, Children = { Checks(j.Check, [], "wire sag, uneven heat, and how the foam is held."),
             Ui.Group("Whole wing", Ui.Note("Every core for both wing halves, two files for each panel."), Save("Save all G-code", good, SaveWing, "primary")),
             Ui.Group("This panel", Ui.Facts(facts), Ui.Wrap(Save("Save this core", j.Check.Ok, () => Files.Save(name + ".nc", "G-code", "nc", j.GCode)), Save("Setup sheet, PDF", _setup != null, () => Files.Save(name + " setup.pdf", "PDF", "pdf", Sheet))), Ui.Note("Run it once with the wire cold and no foam before the first real cut.")),
-            bi == 0 && bo == 0 ? new Panel() : Ui.Group("Dihedral joint", Ui.Note("Trim the ends at these angles so the two panels meet. Each side takes half the bend."), Ui.Button("Angle gauges, DXF", () => Files.Save($"{p.Name} core {_panel + 1} angle gauges.dxf", "DXF", "dxf", f => Export.Dxf(f, Gauges())))),
+            bi == 0 && bo == 0 ? new Panel() : Ui.Group("Dihedral joint", Ui.Note("Trim the ends at these angles so the two panels meet. Each side takes half the bend. With wings that rise to the tip, the top of the foam ends up the shorter side."), Ui.Button("Angle gauges, DXF", () => Files.Save($"{p.Name} core {_panel + 1} angle gauges.dxf", "DXF", "dxf", f => Export.Dxf(f, Gauges())))),
             Ui.Group("Cutting by hand", Ui.Note("Top and bottom guides with numbered marks, for a bow and two people."), Ui.Wrap(Ui.Button("Guides, DXF", () => { if (r0 != null) Files.Save(name + " guides.dxf", "DXF", "dxf", f => Export.Dxf(f, Col())); }), Ui.Button("Guides, PDF", () => { if (r0 != null) Files.Save(name + " guides.pdf", "PDF", "pdf", f => Pdf.Tiled(f, Col(), name + " guides", Doc.Settings.Inches)); }))),
             Printing() } };
     }
