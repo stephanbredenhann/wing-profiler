@@ -12,10 +12,27 @@ jobs:
         with: { dotnet-version: 10.0.x }
       - run: dotnet test tests/WingProfiler.Tests -c Release
       - run: sh packaging/build.sh linux
-      - name: Install the package in a clean Debian and run it
-        run: docker run --rm -v "$PWD/dist:/d:ro" debian:stable sh -c 'apt-get update -qq && apt-get install -y -qq /d/*.deb >/dev/null && wing-profiler --self-test'
+      - name: Install the package in clean Debian systems and run it
+        run: |
+          for v in 12 13; do
+            docker run --rm -v "$PWD/dist:/d:ro" debian:$v sh -c 'apt-get update -qq && apt-get install -y -qq /d/*.deb >/dev/null && wing-profiler --self-test'
+          done
       - uses: actions/upload-artifact@v4
         with: { name: linux, path: "dist/*.deb\ndist/*.tar.gz" }
+  arch:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - run: pacman -Syu --noconfirm --needed git dotnet-sdk fontconfig libx11 libice libsm
+      - uses: actions/checkout@v4
+      - name: Build, install and run the package
+        run: |
+          useradd -m build && chown -R build .
+          su build -c 'cd packaging && makepkg'
+          pacman -U --noconfirm packaging/*.pkg.tar.zst
+          wing-profiler --self-test
+      - uses: actions/upload-artifact@v4
+        with: { name: arch, path: packaging/*.pkg.tar.zst }
   windows:
     runs-on: windows-latest
     steps:
@@ -32,7 +49,7 @@ jobs:
         with: { name: windows, path: dist/*.exe }
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows]
+    needs: [linux, arch, windows]
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:

@@ -4,3 +4,6 @@ dist/
 *.user
 .vs/
 .idea/
+packaging/src/
+packaging/pkg/
+*.pkg.tar.zst
