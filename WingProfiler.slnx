@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/WingProfiler.App/WingProfiler.App.csproj" />
+    <Project Path="src/WingProfiler.Core/WingProfiler.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/WingProfiler.Tests/WingProfiler.Tests.csproj" />
+  </Folder>
+</Solution>
