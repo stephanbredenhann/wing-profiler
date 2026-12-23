@@ -1,0 +1,96 @@
+<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="WingProfiler.App.App" RequestedThemeVariant="Light" Name="Wing Profiler">
+  <Application.Resources>
+    <FontFamily x:Key="Sans">fonts:Inter#Inter, $Default</FontFamily>
+    <FontFamily x:Key="Serif">avares://wing-profiler/Assets/Fonts#EB Garamond</FontFamily>
+    <FontFamily x:Key="Mono">avares://wing-profiler/Assets/Fonts#IBM Plex Mono</FontFamily>
+    <SolidColorBrush x:Key="Parchment" Color="#f7f7f4"/>
+    <SolidColorBrush x:Key="Bone" Color="#f2f1ed"/>
+    <SolidColorBrush x:Key="Linen" Color="#e6e5e0"/>
+    <SolidColorBrush x:Key="Stone" Color="#cdcdc9"/>
+    <SolidColorBrush x:Key="Ash" Color="#6b6a65"/>
+    <SolidColorBrush x:Key="Ink" Color="#26251e"/>
+    <SolidColorBrush x:Key="Hairline" Color="#1a26251e"/>
+    <SolidColorBrush x:Key="Ember" Color="#c93f00"/>
+    <SolidColorBrush x:Key="Forest" Color="#34785c"/>
+    <SolidColorBrush x:Key="Crimson" Color="#cf2d56"/>
+    <SolidColorBrush x:Key="SelectionHighlight" Color="#8BC4F8"/>
+    <CornerRadius x:Key="ControlCornerRadius">4</CornerRadius>
+    <CornerRadius x:Key="OverlayCornerRadius">4</CornerRadius>
+  </Application.Resources>
+  <Application.Styles>
+    <FluentTheme DensityStyle="Compact">
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Light" Accent="#34785c" RegionColor="#f7f7f4" BaseHigh="#26251e" BaseMedium="#6b6a65" BaseMediumHigh="#3c3b34" BaseMediumLow="#84847e" BaseLow="#cdcdc9"
+          AltHigh="#f7f7f4" AltMedium="#f2f1ed" AltMediumHigh="#f7f7f4" AltMediumLow="#f2f1ed" AltLow="#f2f1ed" ChromeLow="#f2f1ed" ChromeMedium="#e6e5e0" ChromeMediumLow="#f2f1ed" ChromeHigh="#cdcdc9" ListLow="#0d26251e" ListMedium="#1a26251e"/>
+      </FluentTheme.Palettes>
+    </FluentTheme>
+
+    <Style Selector="Window">
+      <Setter Property="Background" Value="{StaticResource Parchment}"/>
+      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+      <Setter Property="FontFamily" Value="{StaticResource Sans}"/>
+      <Setter Property="FontSize" Value="13"/>
+    </Style>
+
+    <Style Selector="TextBlock.h"><Setter Property="FontSize" Value="22"/><Setter Property="LetterSpacing" Value="-0.3"/><Setter Property="FontWeight" Value="Normal"/></Style>
+    <Style Selector="TextBlock.sub"><Setter Property="FontFamily" Value="{StaticResource Serif}"/><Setter Property="FontSize" Value="17"/></Style>
+    <Style Selector="TextBlock.note"><Setter Property="FontFamily" Value="{StaticResource Serif}"/><Setter Property="FontSize" Value="15"/><Setter Property="LineHeight" Value="20"/><Setter Property="Foreground" Value="{StaticResource Ash}"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+    <Style Selector="TextBlock.label"><Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="{StaticResource Ash}"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+    <Style Selector="TextBlock.mono, SelectableTextBlock.mono"><Setter Property="FontFamily" Value="{StaticResource Mono}"/><Setter Property="FontSize" Value="12"/></Style>
+    <Style Selector="TextBlock.dim"><Setter Property="Foreground" Value="{StaticResource Ash}"/></Style>
+    <Style Selector="TextBlock.big"><Setter Property="FontSize" Value="26"/><Setter Property="LetterSpacing" Value="-0.4"/></Style>
+    <Style Selector="TextBlock.bad"><Setter Property="Foreground" Value="{StaticResource Crimson}"/></Style>
+    <Style Selector="TextBlock.good"><Setter Property="Foreground" Value="{StaticResource Forest}"/></Style>
+
+    <Style Selector="Button">
+      <Setter Property="Background" Value="{StaticResource Linen}"/><Setter Property="Foreground" Value="{StaticResource Ink}"/>
+      <Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="12,7"/><Setter Property="CornerRadius" Value="4"/><Setter Property="FontSize" Value="13"/>
+      <Setter Property="Cursor" Value="Hand"/><Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Button:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="#dcdbd5"/><Setter Property="Foreground" Value="{StaticResource Ink}"/></Style>
+    <Style Selector="Button:disabled /template/ ContentPresenter"><Setter Property="Background" Value="{StaticResource Bone}"/><Setter Property="Foreground" Value="#a1a19f"/></Style>
+    <Style Selector="Button.primary"><Setter Property="Background" Value="{StaticResource Ink}"/><Setter Property="Foreground" Value="{StaticResource Parchment}"/></Style>
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="#3c3b34"/><Setter Property="Foreground" Value="{StaticResource Parchment}"/></Style>
+    <Style Selector="Button.primary:disabled /template/ ContentPresenter"><Setter Property="Background" Value="{StaticResource Linen}"/><Setter Property="Foreground" Value="#84847e"/></Style>
+    <Style Selector="Button.ghost"><Setter Property="Background" Value="Transparent"/><Setter Property="Padding" Value="8,5"/><Setter Property="Foreground" Value="{StaticResource Ash}"/></Style>
+    <Style Selector="Button.ghost:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="#0d26251e"/><Setter Property="Foreground" Value="{StaticResource Ink}"/></Style>
+    <Style Selector="Button.ghost:disabled /template/ ContentPresenter"><Setter Property="Background" Value="Transparent"/></Style>
+    <Style Selector="Button.link"><Setter Property="Background" Value="Transparent"/><Setter Property="Padding" Value="0,3"/><Setter Property="Foreground" Value="{StaticResource Ember}"/></Style>
+    <Style Selector="Button.link:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#8f2d00"/></Style>
+    <Style Selector="Button:focus-visible, RadioButton:focus-visible"><Setter Property="FocusAdorner"><FocusAdornerTemplate><Border BorderBrush="{StaticResource Ink}" BorderThickness="1.5" CornerRadius="4" Margin="-2"/></FocusAdornerTemplate></Setter></Style>
+
+    <Style Selector="TextBox">
+      <Setter Property="Background" Value="{StaticResource Parchment}"/><Setter Property="BorderBrush" Value="#3326251e"/><Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="4"/><Setter Property="Padding" Value="8,5"/><Setter Property="MinHeight" Value="28"/><Setter Property="FontSize" Value="13"/>
+      <Setter Property="SelectionBrush" Value="{StaticResource SelectionHighlight}"/><Setter Property="SelectionForegroundBrush" Value="{StaticResource Ink}"/><Setter Property="CaretBrush" Value="{StaticResource Ink}"/>
+    </Style>
+    <Style Selector="TextBox.num"><Setter Property="FontFamily" Value="{StaticResource Mono}"/><Setter Property="FontSize" Value="12"/><Setter Property="TextAlignment" Value="Right"/><Setter Property="Padding" Value="6,5"/><Setter Property="MinWidth" Value="0"/></Style>
+    <Style Selector="TextBox.wrong"><Setter Property="BorderBrush" Value="{StaticResource Crimson}"/></Style>
+    <Style Selector="ComboBox"><Setter Property="Background" Value="{StaticResource Parchment}"/><Setter Property="BorderBrush" Value="#3326251e"/><Setter Property="CornerRadius" Value="4"/><Setter Property="MinHeight" Value="28"/><Setter Property="Padding" Value="8,3"/><Setter Property="FontSize" Value="13"/><Setter Property="HorizontalAlignment" Value="Stretch"/></Style>
+    <Style Selector="CheckBox"><Setter Property="FontSize" Value="13"/><Setter Property="MinHeight" Value="26"/><Setter Property="Padding" Value="8,0,0,0"/></Style>
+
+    <Style Selector="Border.card"><Setter Property="Background" Value="{StaticResource Bone}"/><Setter Property="BorderBrush" Value="{StaticResource Hairline}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="4"/><Setter Property="Padding" Value="14,12"/></Style>
+    <Style Selector="Border.sheet"><Setter Property="Background" Value="{StaticResource Parchment}"/><Setter Property="BorderBrush" Value="{StaticResource Hairline}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="4"/><Setter Property="ClipToBounds" Value="True"/><Setter Property="Padding" Value="1"/></Style>
+
+    <Style Selector="RadioButton.nav, RadioButton.seg">
+      <Setter Property="Cursor" Value="Hand"/><Setter Property="FontSize" Value="14"/><Setter Property="MinWidth" Value="0"/><Setter Property="Foreground" Value="{StaticResource Ash}"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="edge" BorderThickness="0,0,0,2" BorderBrush="Transparent" Padding="{TemplateBinding Padding}" Background="Transparent"><ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" VerticalAlignment="Center" HorizontalAlignment="Center"/></Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="RadioButton.nav"><Setter Property="Padding" Value="14,0"/><Setter Property="Height" Value="51"/></Style>
+    <Style Selector="RadioButton.seg"><Setter Property="Padding" Value="10,5"/><Setter Property="FontSize" Value="13"/></Style>
+    <Style Selector="RadioButton.nav:pointerover, RadioButton.seg:pointerover"><Setter Property="Foreground" Value="{StaticResource Ink}"/></Style>
+    <Style Selector="RadioButton.nav:checked, RadioButton.seg:checked"><Setter Property="Foreground" Value="{StaticResource Ink}"/></Style>
+    <Style Selector="RadioButton.nav:checked /template/ Border#edge, RadioButton.seg:checked /template/ Border#edge"><Setter Property="BorderBrush" Value="{StaticResource Forest}"/></Style>
+
+    <Style Selector="ListBox"><Setter Property="Background" Value="Transparent"/><Setter Property="Padding" Value="0"/></Style>
+    <Style Selector="ListBoxItem"><Setter Property="Padding" Value="8,5"/><Setter Property="CornerRadius" Value="4"/><Setter Property="Cursor" Value="Hand"/></Style>
+    <Style Selector="ListBoxItem:selected /template/ ContentPresenter"><Setter Property="Background" Value="{StaticResource Linen}"/></Style>
+    <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="{StaticResource Linen}"/></Style>
+    <Style Selector="ToolTip"><Setter Property="Background" Value="{StaticResource Ink}"/><Setter Property="Foreground" Value="{StaticResource Parchment}"/><Setter Property="FontSize" Value="12"/><Setter Property="MaxWidth" Value="280"/><Setter Property="BorderThickness" Value="0"/><Setter Property="CornerRadius" Value="4"/><Setter Property="Padding" Value="8,6"/></Style>
+  </Application.Styles>
+</Application>
