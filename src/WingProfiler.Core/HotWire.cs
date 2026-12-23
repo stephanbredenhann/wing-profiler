@@ -50,29 +50,43 @@ public sealed class HotWire
     public double CutLe { get; set; }
     public double CutTe { get; set; }
     public bool CutSpars { get; set; } = true;
+    /// <summary>Extra places to divide the foam, mm from the root, for example "250 600". The wing itself does not change.</summary>
+    public string Cuts { get; set; } = "";
     public string Header { get; set; } = "";
     public string Footer { get; set; } = "";
 }
 
 /// <summary>Near = the block face on the X/Y tower side. Outlines are the finished foam core in machine coordinates.</summary>
-public sealed record HotWireJob(string GCode, List<GMove> Moves, P[] NearCore, P[] FarCore, Box Block, double PanelLength, double NearKerf, double FarKerf, Check Check, double Minutes);
+public sealed record HotWireJob(string GCode, List<GMove> Moves, P[] NearCore, P[] FarCore, Box Block, double PanelLength, double NearKerf, double FarKerf, Check Check, double Minutes)
+{
+    public CoreShape? Shape { get; init; }
+}
+
+/// <summary>The core part-way between its ends, where a straight wire can only cut a straight line. Wing coordinates, before kerf.</summary>
+/// <param name="At">Distance from the root, mm.</param>
+/// <param name="Off">Largest distance from the design, mm.</param>
+public sealed record CoreShape(double At, double Off, P[] Want, P[] Cut);
+
+/// <summary>Drawing for setting up the machine, seen from above. Kind 0 is the machine, 1 the block, 2 the core, 3 a dimension.</summary>
+public sealed record SetupDrawing(List<(P[] Line, int Kind)> Lines, List<(P At, string Text, double Align, int Kind)> Labels);
 
 public static class HotWireCam
 {
     /// <param name="mirror">False: the panel's inboard end faces the X/Y tower. True: the outboard end does, which makes the other wing half.</param>
     public static HotWireJob Generate(Project p, int panel, bool mirror)
     {
-        var m = p.HotWire; var chk = Check.New(); double len = p.Sections[panel + 1].Y - p.Sections[panel].Y;
+        var m = p.HotWire; var chk = Check.New(); var panels = p.Problems().Count == 0 ? p.FoamPanels() : [(0, 0)]; panel = Math.Clamp(panel, 0, panels.Count - 1); var (y0, y1) = panels[panel]; double len = y1 - y0;
         HotWireJob Fail(string e) { chk.Errors.Add(e); return new("", [], [], [], default, len, 0, 0, chk, 0); }
         if (p.Problems() is { Count: > 0 } pr) return Fail(pr[0]);
         if (!Axes(m)) return Fail("Axis names must be four different letters, for example XYUV or XYZA.");
         if (!(m.Feed > 0 && m.TravelFeed > 0 && m.KerfFeed > 0 && m.MaxFeed > 0 && m.Kerf >= 0)) return Fail("Speeds must be above zero and kerf cannot be negative.");
         if (m.BlockGap < 0 || m.BlockGap + len > m.Towers) return Fail($"The {len:0} mm panel does not fit between the towers with a {m.BlockGap:0} mm gap.");
 
-        Station ra = p.At(p.Sections[panel].Y), rb = p.At(p.Sections[panel + 1].Y) with { };
-        // At() on a boundary gives the outboard panel, whose values are the same at that point.
+        Station ra = p.At(y0), rb = p.At(y1); // on a section, At() gives the outboard panel, whose values are the same at that point
         var root = Core(p, ra, rb, true, chk); var tip = Core(p, ra, rb, false, chk);
         if (!chk.Ok) return new("", [], [], [], default, len, 0, 0, chk, 0);
+        var shape = new[] { 0.25, 0.5, 0.75 }.Select(f => Between(p, ra, rb, root.Line, tip.Line, f)).MaxBy(q => q.Off)!;
+        if (shape.Off > ShapeLimit) chk.Warnings.Add($"Between its ends the core is up to {shape.Off:0.0} mm off the design, because the wire is straight. Split the panel.");
 
         // Machine X runs from the trailing edge forwards, because the wire enters at the trailing edge.
         var all = root.Line.Concat(tip.Line).ToList(); var box = Geo.Bounds(all);
@@ -125,6 +139,7 @@ public static class HotWireCam
         L($"(Block {N(blockL)} x {N(len)} x {N(m.BlockThickness)} mm, trailing edge towards home)");
         L($"(Block starts {N(m.BlockX)} mm from wire home, {N(m.BlockY)} mm up, {N(m.BlockGap)} mm from the {m.Axes[..2]} tower)");
         L($"(Kerf {N(kn)} mm near, {N(kf)} mm far. Towers {N(m.Towers)} mm apart)");
+        L($"(Units: mm and {(m.FeedMode == FeedMode.InverseTime ? "1/min, G93" : "mm/min")})");
         L("G21"); L("G90"); L("G94"); GCode.Custom(b, m.Header);
         if (m.Heat > 0) { L($"M3 S{N(m.Heat)}"); L($"G4 P{N(m.WarmUp)}"); }
         if (m.FeedMode == FeedMode.InverseTime) L("G93");
@@ -155,7 +170,56 @@ public static class HotWireCam
         try { moves = GCode.Read(code, m.Axes, m.FeedMode); } catch (FormatException e) { return Fail(e.Message); }
         var slitA = root.Tubes.Select(t => (coreA[t.At], Place(t.Centre), t.R)).ToArray(); var slitB = tip.Tubes.Select(t => (coreB[t.At], Place(t.Centre), t.R)).ToArray();
         Verify(m, moves, nc, fc, mirror ? slitB : slitA, mirror ? slitA : slitB, z0, z1, block, chk);
-        return new(code, moves, nc, fc, block, len, kn, kf, chk, moves.Sum(q => q.Seconds) / 60);
+        return new(code, moves, nc, fc, block, len, kn, kf, chk, moves.Sum(q => q.Seconds) / 60) { Shape = shape };
+    }
+
+    /// <summary>Difference from the design, mm, that is worth another cut.</summary>
+    public const double ShapeLimit = 0.3;
+
+    static CoreShape Between(Project p, Station ra, Station rb, List<P> a, List<P> b, double f)
+    {
+        var s = p.At(ra.Y + (rb.Y - ra.Y) * f); var want = Core(p, ra, rb, true, Check.New(), s).Line; var cut = a.Zip(b, (u, v) => P.Lerp(u, v, f)).ToArray();
+        return new(s.Y, want.Count == 0 ? 0 : want.Max(q => Geo.Distance(q, cut)), [.. want], cut);
+    }
+
+    /// <summary>Fewest extra cuts with which every core fits between the towers and keeps its shape. Other problems stay for the checks to report. Null if six pieces are not enough.</summary>
+    public static string? SuggestCuts(Project p)
+    {
+        var y = p.Sections.Select(s => s.Y).ToList(); var cuts = new List<double>(); var q = Project.FromJson(p.ToJson());
+        foreach (var (a, b) in y.Zip(y.Skip(1)))
+        {
+            bool Good(int n)
+            {
+                var mine = Enumerable.Range(1, n - 1).Select(i => Math.Round(a + (b - a) * i / n, 1)).ToList(); q.HotWire.Cuts = string.Join(' ', mine.Select(GCode.N)); var panels = q.FoamPanels();
+                if (!Enumerable.Range(0, panels.Count).Where(i => panels[i].From >= a - 1e-6 && panels[i].To <= b + 1e-6).SelectMany(i => new[] { (i, false), (i, true) }).AsParallel().All(t => Generate(q, t.i, t.Item2) is { Shape.Off: <= ShapeLimit })) return false;
+                cuts.AddRange(mine); return true;
+            }
+            if (!Enumerable.Range(1, 6).Where(n => (b - a) / n >= 20).Any(Good)) return null;
+        }
+        return string.Join(' ', cuts.Select(GCode.N));
+    }
+
+    /// <summary>Angle from square, degrees, at which the ends of a core are trimmed so that two panels share the bend between them.</summary>
+    public static (double Inner, double Outer) Bevels(Project p, int panel)
+    {
+        var (a, b) = p.FoamPanels()[panel];
+        double At(double y) { int i = p.Sections.FindIndex(s => Math.Abs(s.Y - y) < 1e-6); return i < 0 || i == p.Sections.Count - 1 ? 0 : i == 0 ? p.Sections[0].Dihedral : (p.Sections[i].Dihedral - p.Sections[i - 1].Dihedral) / 2; }
+        return (At(a), At(b));
+    }
+
+    public static SetupDrawing Setup(Project p, HotWireJob j, bool mirror)
+    {
+        var h = p.HotWire; var b = j.Block; double z0 = h.BlockGap, z1 = z0 + j.PanelLength, deep = Math.Max(b.X1, 1) + 40, step = Math.Max(h.Towers, deep) * 0.035; var lines = new List<(P[], int)>(); var text = new List<(P, string, double, int)>();
+        P[] Closed(params P[] q) => [.. q, q[0]]; Box n = Geo.Bounds(j.NearCore), f = Geo.Bounds(j.FarCore); string near = mirror ? "OUTER END" : "INNER END", far = mirror ? "INNER END" : "OUTER END";
+        lines.Add(([new(0, step), new(0, -deep)], 0)); lines.Add(([new(h.Towers, step), new(h.Towers, -deep)], 0)); lines.Add(([new(0, 0), new(h.Towers, 0)], 0));
+        lines.Add((Closed(new(z0, -b.X0), new(z1, -b.X0), new(z1, -b.X1), new(z0, -b.X1)), 1)); lines.Add((Closed(new(z0, -n.X0), new(z0, -n.X1), new(z1, -f.X1), new(z1, -f.X0)), 2));
+        void Size(P a, P c, string s) { var u = (c - a).Unit * (step * 0.35); lines.Add(([a, c], 3)); foreach (var (q, d) in new[] { (a, u), (c, u * -1) }) lines.Add(([q + d + d.Left * 0.4, q, q + d - d.Left * 0.4], 3)); text.Add((P.Lerp(a, c, 0.5), s, 0.5, 3)); }
+        double low = -b.X1 - step; Size(new(0, low), new(z0, low), $"{z0:0.#} mm"); Size(new(z0, low), new(z1, low), $"{j.PanelLength:0.#} mm"); Size(new(z1, low), new(h.Towers, low), $"{h.Towers - z1:0.#} mm");
+        double side = z1 + step * 0.8; Size(new(side, 0), new(side, -b.X0), $"{b.X0:0.#} mm"); Size(new(side, -b.X0), new(side, -b.X1), $"{b.W:0.#} mm");
+        text.Add((new(z0 + step * 0.4, -(n.X0 + n.X1) / 2), near, 0, 2)); text.Add((new(z1 - step * 0.4, -(f.X0 + f.X1) / 2), far, 1, 2));
+        text.Add((new((z0 + z1) / 2, -(n.X0 + f.X0) / 2 - step * 0.5), "TRAILING EDGE", 0.5, 2)); text.Add((new((z0 + z1) / 2, -(n.X1 + f.X1) / 2 + step * 0.5), "LEADING EDGE", 0.5, 2));
+        text.Add((new(0, step * 1.5), h.Axes[..2] + " tower", 0, 0)); text.Add((new(h.Towers, step * 1.5), h.Axes[2..] + " tower", 1, 0)); text.Add((new(h.Towers / 2, step * 0.6), "wire home", 0.5, 0));
+        return new(lines, text);
     }
 
     static bool Axes(HotWire m) => m.Axes.Length == 4 && m.Axes.Distinct().Count() == 4 && m.Axes.All(c => "XYZABCUVW".Contains(c));
@@ -177,9 +241,9 @@ public static class HotWireCam
     /// The finished core outline of one end, from the upper trailing edge around the nose. Both ends are built from the same
     /// list of pieces with the same number of points, so point i is the same feature at both ends and the wire stays in step.
     /// </summary>
-    static (List<P> Line, List<(int At, P Centre, double R)> Tubes) Core(Project p, Station ra, Station rb, bool inboard, Check chk)
+    static (List<P> Line, List<(int At, P Centre, double R)> Tubes) Core(Project p, Station ra, Station rb, bool inboard, Check chk, Station? between = null)
     {
-        var m = p.HotWire; var r = inboard ? ra : rb; var o = r.Outline(); int nose = o.Length / 2; double c = r.Chord;
+        var m = p.HotWire; var r = between ?? (inboard ? ra : rb); var o = r.Outline(); int nose = o.Length / 2; double c = r.Chord;
         double x0 = m.CutLe, x1 = c - m.CutTe;
         if (x1 - x0 < c * 0.2) { chk.Errors.Add("The leading and trailing-edge cuts leave too little foam."); return ([], []); }
         P[] top = Shift(o[..(nose + 1)], m.SkinTop), low = Shift(o[nose..], m.SkinBottom); // upper runs tail to nose
@@ -342,7 +406,7 @@ public static class HotWireCam
         }
         // Around a tight nose the two ends change speed within a few tenths of a millimetre, which leaves up to 0.1 mm with steep taper.
         if (worst > 0.1) chk.Errors.Add($"Replaying the file gives a core that is {worst:0.00} mm off.");
-        chk.Notes.Add($"Replayed {moves.Count} moves. Largest difference from the wanted core: {worst:0.000} mm.");
+        chk.Notes.Add($"Replayed {moves.Count} moves. Largest calculated difference from the wanted core at the block faces: {worst:0.000} mm. Wire sag and uneven heat are not included.");
     }
 
     /// <summary>Distance between the two equal cuts on either side of a test strip, mm.</summary>

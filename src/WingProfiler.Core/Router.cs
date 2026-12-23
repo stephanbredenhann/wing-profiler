@@ -52,6 +52,7 @@ public static class RouterCam
 
         L($"(Wing Profiler - {GCode.Safe(title)})");
         L($"({(laser ? "Laser" : "Router")}, tool {N(m.Tool)} mm, sheet {N(thickness)} mm, origin at the lower left corner{(laser ? "" : ", Z0 on top of the sheet")})");
+        L("(Units: mm and mm/min)");
         L("G21"); L("G90"); L("G94"); L("M5"); GCode.Custom(b, m.Header);
         if (!laser) { L($"G0 Z{N(m.SafeZ)}"); L($"M3 S{N(m.Power)}"); L("G4 P2"); }
 

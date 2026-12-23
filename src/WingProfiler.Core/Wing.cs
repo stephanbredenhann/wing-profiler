@@ -45,6 +45,8 @@ public sealed class Spar
     public Material Material { get; set; } = Material.Spruce;
     /// <summary>Wall of a tube, mm. A solid rod is half the diameter.</summary>
     public double Wall { get; set; } = 1;
+    /// <summary>For top and bottom strips: thickness of the webs glued between them in every bay, mm. 0 = none.</summary>
+    public double ShearWeb { get; set; }
 }
 
 public enum Material { Balsa, Basswood, Spruce, Plywood, Glass, Carbon, Aluminium }
@@ -78,6 +80,33 @@ public sealed class Surface
     public double Bevel { get; set; } = 20;
 }
 
+/// <summary>Ribs that differ from the rest, such as plywood at the root.</summary>
+public sealed class RibRule
+{
+    /// <summary>Names, for example "R1 R2 H3" or "R1-R3".</summary>
+    public string Ribs { get; set; } = "R1";
+    public double Thickness { get; set; } = 3;
+    public string Material { get; set; } = "plywood";
+    /// <summary>kg/m3, for the weight.</summary>
+    public double Density { get; set; } = 450;
+    public bool Holes { get; set; }
+    public int Copies { get; set; } = 2;
+
+    static (char Kind, int No)? Name(string s) => s.Length > 0 && (char.IsDigit(s[0]) ? 'R' + s : s) is var t && t[0] is 'R' or 'H' && int.TryParse(t[1..], out int n) && n is > 0 and < 10000 ? (t[0], n) : null;
+    /// <summary>Every rib named, or null when the text makes no sense.</summary>
+    public HashSet<string>? Names()
+    {
+        var r = new HashSet<string>();
+        foreach (var part in (Ribs ?? "").ToUpperInvariant().Split([' ', ',', ';'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var e = part.Split('-'); if (e.Length > 2 || Name(e[0]) is not { } a) return null;
+            var b = e.Length == 2 ? Name(char.IsDigit(e[1].FirstOrDefault()) ? a.Kind + e[1] : e[1]) : a; if (b is not { } z || z.Kind != a.Kind || z.No < a.No) return null;
+            for (int i = a.No; i <= z.No; i++) r.Add($"{a.Kind}{i}");
+        }
+        return r;
+    }
+}
+
 public sealed class Structure
 {
     public double RibThickness { get; set; } = 2;
@@ -91,6 +120,7 @@ public sealed class Structure
     public List<Spar> Spars { get; set; } = [new()];
     public List<Sheet> Sheets { get; set; } = [];
     public List<Surface> Surfaces { get; set; } = [];
+    public List<RibRule> Special { get; set; } = [];
     public HoleKind Holes { get; set; } = HoleKind.Shaped;
     public double HoleMargin { get; set; } = 5;
     public double HoleMaxLength { get; set; } = 45;
@@ -105,6 +135,7 @@ public sealed class Structure
     public bool Gauges { get; set; }
     /// <summary>kg/m3. 160 is medium balsa.</summary>
     public double Density { get; set; } = 160;
+    internal Structure Copy() => (Structure)MemberwiseClone();
 }
 
 public sealed class Flight
@@ -180,7 +211,7 @@ public sealed class Project
     public static Project FromJson(string json)
     {
         var p = JsonSerializer.Deserialize<Project>(json, Json) ?? throw new FormatException("The project file is empty.");
-        if (p.Sections == null || p.Sections.Any(s => s?.Airfoil == null) || p.Airfoils == null || p.Structure is not { Spars: not null, Sheets: not null, Surfaces: not null } || p.Flight == null || p.Model == null || p.Goal == null || p.Router == null || p.HotWire?.Axes == null)
+        if (p.Sections == null || p.Sections.Any(s => s?.Airfoil == null) || p.Airfoils == null || p.Structure is not { Spars: not null, Sheets: not null, Surfaces: not null, Special: not null } || p.Flight == null || p.Model == null || p.Goal == null || p.Router == null || p.HotWire is not { Axes: not null, Cuts: not null })
             throw new FormatException("The project file is damaged: a part of it is missing.");
         if (p.Version > 1) throw new FormatException("This project was saved by a newer version of Wing Profiler.");
         if (p.Sections.Count < 2) throw new FormatException("The project has fewer than two wing sections.");
@@ -213,6 +244,18 @@ public sealed class Project
     }
 
     public Airfoil Foil(string key) => Parsed.GetOrAdd(Airfoils[key], t => Airfoil.Parse(t, key, straighten: false));
+
+    /// <summary>This wing with other structure settings. Everything else is shared, so treat it as read-only.</summary>
+    internal Project With(Structure s) { var p = (Project)MemberwiseClone(); p.Structure = s; return p; }
+
+    /// <summary>Foam cores along the half span, mm: one between every two sections, split further where the user asked.</summary>
+    public List<(double From, double To)> FoamPanels()
+    {
+        var y = Sections.Select(s => s.Y).ToList();
+        foreach (var v in HotWire.Cuts.Split([' ', ',', ';'], StringSplitOptions.RemoveEmptyEntries).Select(s => double.TryParse(s, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : -1).Order())
+            if (v > 0 && v < HalfSpan && y.All(q => Math.Abs(q - v) >= 10)) y.Add(v);
+        y.Sort(); return y.Zip(y.Skip(1)).ToList();
+    }
 
     [JsonIgnore] public double HalfSpan => Sections[^1].Y;
 

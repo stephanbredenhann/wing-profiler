@@ -3,12 +3,19 @@ namespace WingProfiler.Core;
 /// <summary>A flat part to cut. Outer runs counter-clockwise, holes clockwise. Millimetres.</summary>
 public sealed record Part(string Name, P[] Outer, List<P[]> Holes, List<P[]> Engrave, double Thickness, int Quantity = 1)
 {
+    /// <summary>Set where it differs from the rest of the wood. Parts of one material and thickness share a sheet.</summary>
+    public string Material { get; init; } = "";
+    /// <summary>kg/m3, or 0 for the project's wood.</summary>
+    public double Density { get; init; }
     public IEnumerable<P[]> Rings => Holes.Prepend(Outer);
     public double Area => Geo.Area(Rings);
     public Box Bounds => Geo.Bounds(Outer);
 }
 
-public sealed record RibResult(Station Station, string Name, List<Part> Parts, P[] Outline);
+/// <summary>A spar's place in a rib, mm: centre behind the nose, size of the slot, and the wood left there.</summary>
+public sealed record SlotMark(int Spar, double X, double Y, double Width, double Depth, double Left);
+
+public sealed record RibResult(Station Station, string Name, List<Part> Parts, P[] Outline) { public List<SlotMark> Slots { get; init; } = []; }
 
 /// <summary>Turns the wing and its structure settings into parts.</summary>
 public static class PartMaker
@@ -53,14 +60,31 @@ public static class PartMaker
         if (st.Tabs) // one flat building board for all ribs, clear of the lowest (or highest) point of any of them
             board = st.TabsOnTop ? stations.Max(r => r.Outline().Max(q => r.ToWing(q).Y)) + st.TabClearance
                                  : stations.Min(r => r.Outline().Min(q => r.ToWing(q).Y)) - st.TabClearance;
-        var ribs = stations.AsParallel().AsOrdered().Select((r, i) => Rib(p, r, $"R{i + 1}", board, false)).ToList();
+        var special = st.Special.Select(q => (Rule: q, Names: q.Names())).ToList(); if (special.Any(q => q.Names == null)) warn.Add("Special ribs: write names such as R1 R2 or R1-R3.");
+        RibRule? Rule(string name) => special.LastOrDefault(q => q.Names?.Contains(name) == true).Rule;
+        (RibResult Rib, List<string> Warnings) One(Station r, string name, bool half)
+        {
+            if (Rule(name) is not { } rule) return Rib(p, r, name, board, half);
+            var own = st.Copy(); own.RibThickness = Math.Max(0.1, rule.Thickness); if (!rule.Holes) own.Holes = HoleKind.None;
+            var made = Rib(p.With(own), r, name, board, half);
+            return (made.Rib with { Parts = made.Rib.Parts.Select(q => q with { Quantity = Math.Max(0, rule.Copies), Material = (rule.Material ?? "").Trim(), Density = rule.Density }).ToList() }, made.Warnings);
+        }
+        var ribs = stations.AsParallel().AsOrdered().Select((r, i) => One(r, $"R{i + 1}", false)).ToList();
         if (st.HalfRibs)
-            ribs.AddRange(pos.Zip(pos.Skip(1), (a, b) => p.At((a + b) / 2)).AsParallel().AsOrdered().Select((r, i) => Rib(p, r, $"H{i + 1}", board, true)));
+            ribs.AddRange(pos.Zip(pos.Skip(1), (a, b) => p.At((a + b) / 2)).AsParallel().AsOrdered().Select((r, i) => One(r, $"H{i + 1}", true)));
+        foreach (var name in special.SelectMany(q => q.Names ?? []).Distinct().Where(n => ribs.All(r => r.Rib.Name != n)).Take(3)) warn.Add($"Special ribs: there is no rib {name}.");
         warn.AddRange(ribs.SelectMany(r => r.Warnings));
         var parts = ribs.SelectMany(r => r.Rib.Parts).ToList();
         int w = 0;
-        var halves = ribs.Skip(stations.Count).Select(r => r.Rib.Station).ToList(); // half ribs that reach a web need their slot in it too
-        foreach (var s in st.Spars.Where(s => s.Kind == SparKind.SlottedWeb)) parts.Add(Web(p, s, [.. stations, .. halves.Where(r => SparX(p, s, r) - SlotWidth(p, s, r) / 2 < r.Chord * st.HalfRibEnd / 100)], $"W{++w}"));
+        double Thick(RibResult r) => Rule(r.Name) is { } q ? Math.Max(0.1, q.Thickness) : st.RibThickness;
+        var full = ribs.Take(stations.Count).Select(r => (At: r.Rib.Station, Thick: Thick(r.Rib))).ToList(); var halves = ribs.Skip(stations.Count).Select(r => (At: r.Rib.Station, Thick: Thick(r.Rib))).ToList();
+        foreach (var s in st.Spars.Where(s => s.Kind == SparKind.SlottedWeb)) parts.Add(Web(p, s, [.. full, .. halves.Where(r => SparX(p, s, r.At) - SlotWidth(p, s, r.At) / 2 < r.At.Chord * st.HalfRibEnd / 100)], $"W{++w}")); // half ribs that reach a web need their slot in it too
+        int bay = 0;
+        foreach (var s in st.Spars.Where(s => s.Kind == SparKind.TopAndBottom && s.ShearWeb > 0))
+        {
+            if (s.ShearWeb > s.Width) warn.Add("The shear webs are thicker than the spar strips are wide.");
+            foreach (var (a, b) in full.Zip(full.Skip(1))) if (Covers(p, s.From, s.To, a.At.Y) && Covers(p, s.From, s.To, b.At.Y)) { bay++; if (ShearWeb(p, s, a, b, $"S{bay}") is { } web) parts.Add(web); else warn.Add($"There is no room for shear web S{bay}."); }
+        }
         if (st.Gauges) parts.AddRange([Gauge(stations[0], "Nose gauge root", st.RibThickness), Gauge(stations[^1], "Nose gauge tip", st.RibThickness)]);
         return (parts, ribs.Select(r => r.Rib).ToList(), warn.Distinct().ToList());
     }
@@ -122,7 +146,7 @@ public static class PartMaker
                     if (Math.Abs(SparX(p, sp, r) - x) < (sp.Width + s.TabWidth) / 2 && sp.Kind is not (SparKind.Tube or SparKind.BoxHole)) warn.Add($"A building tab sits on a spar at {at:0}% chord. Move the tab or the spar.");
             }
 
-        var cut = new List<P[]>(); var keep = new List<(double X, double Half)>();
+        var slots = new List<SlotMark>(); var cut = new List<P[]>(); var keep = new List<(double X, double Half)>();
         if (s.LeadingEdge == LeKind.Strip) cut.Add(Slab(-Far, s.LeadingEdgeSize));
         else if (s.LeadingEdge == LeKind.Dowel)
         {
@@ -153,6 +177,8 @@ public static class PartMaker
                 case SparKind.FullHeight: cut.Add(Square(-Far, Far)); left = 99; break;
             }
             keep.Add((x, w));
+            slots.Add(new(s.Spars.IndexOf(sp), x, sp.Kind switch { SparKind.TopStrip or SparKind.TopAndBottom => top - depth / 2, SparKind.BottomStrip => low + depth / 2, SparKind.SlottedWeb => (top + (top + low) / 2) / 2, SparKind.FullHeight => (top + low) / 2, _ => mid },
+                2 * w, sp.Kind switch { SparKind.Tube => sp.Width + s.Clearance, SparKind.BoxHole => sp.Height + s.Clearance, SparKind.SlottedWeb => (top - low) / 2, SparKind.FullHeight => top - low, _ => depth }, sp.Kind == SparKind.FullHeight ? 0 : Math.Max(0, left)));
             if (left < 1.5) warn.Add($"{name}: only {Math.Max(0, left):0.0} mm of wood is left at the spar near {x / c:P0} chord.");
         }
 
@@ -177,7 +203,7 @@ public static class PartMaker
             parts.Add(new(id, clean, ch, Label(id, clean, ch), s.RibThickness, 2));
         }
         if (parts.Count == 0) warn.Add($"{name}: nothing is left of this rib.");
-        return (new(r, name, parts, outline), warn);
+        return (new(r, name, parts, outline) { Slots = slots }, warn);
     }
 
     static List<P[]> Holes(Structure s, List<P[]> body, P[] outline, List<(double X, double Half)> keep, double c)
@@ -227,10 +253,10 @@ public static class PartMaker
     }
 
     /// <summary>Spanwise web with slots that interlock with the rib slots (egg-crate). Drawn with its dihedral.</summary>
-    static Part Web(Project p, Spar s, List<Station> ribs, string name)
+    static Part Web(Project p, Spar s, List<(Station At, double Thick)> ribs, string name)
     {
         var st = p.Structure; double y0 = p.HalfSpan * s.From / 100, y1 = p.HalfSpan * s.To / 100;
-        var ys = ribs.Select(r => r.Y).Concat(p.Sections.Select(q => q.Y)).Append(y0).Append(y1).Where(y => y >= y0 - 1e-6 && y <= y1 + 1e-6).Select(y => Math.Round(y, 6)).Distinct().Order().ToArray();
+        var ys = ribs.Select(r => r.At.Y).Concat(p.Sections.Select(q => q.Y)).Append(y0).Append(y1).Where(y => y >= y0 - 1e-6 && y <= y1 + 1e-6).Select(y => Math.Round(y, 6)).Distinct().Order().ToArray();
         // A web that also runs aft is longer than its span: add the difference bay by bay.
         var extra = new double[ys.Length];
         for (int i = 1; i < ys.Length; i++) { double span = (p.Lift(ys[i]) - p.Lift(ys[i - 1])).Length, aft = Aft(p, s, ys[i]) - Aft(p, s, ys[i - 1]); extra[i] = extra[i - 1] + Math.Sqrt(span * span + aft * aft) - span; }
@@ -242,14 +268,56 @@ public static class PartMaker
         }
         var edges = ys.Select(Edge).ToList();
         List<P[]> body = [[.. edges.Select(e => e.Low), .. edges.AsEnumerable().Reverse().Select(e => e.Top)]];
-        body = Geo.Subtract(body, ribs.Where(r => Covers(p, s.From, s.To, r.Y)).Select(r =>
+        body = Geo.Subtract(body, ribs.Where(q => Covers(p, s.From, s.To, q.At.Y)).Select(q =>
         {
-            double k = Slope(p, s, r.Y), t = st.RibThickness * Math.Sqrt(1 + k * k) + s.Width * Math.Abs(k) + st.Clearance;
+            var r = q.At; double k = Slope(p, s, r.Y), t = q.Thick * Math.Sqrt(1 + k * k) + s.Width * Math.Abs(k) + st.Clearance;
             var (top, low) = Edge(r.Y); var up = (top - low).Unit; var side = new P(up.Y, -up.X) * (t / 2); var mid = P.Lerp(top, low, 0.5) + up * (st.Clearance / 2);
             return new[] { low - up * 50 - side, low - up * 50 + side, mid + side, mid - side };
         }));
         var outer = Geo.Pieces(body).MaxBy(q => Geo.Area(q.Outer)).Outer;
         return new(name, outer, [], Label(name, outer, []), s.Width, 2);
+    }
+
+    /// <summary>One piece of web between the strips, rib to rib. Drawn on its side, so the grain, which runs along the sheet, stands upright in the wing.</summary>
+    static Part? ShearWeb(Project p, Spar s, (Station At, double Thick) a, (Station At, double Thick) b, string name)
+    {
+        double play = p.Structure.Clearance, aft = Aft(p, s, b.At.Y) - Aft(p, s, a.At.Y), span = b.At.Y - a.At.Y, k = Math.Sqrt(1 + aft * aft / (span * span)), run = span * k;
+        (double Top, double Low) Edge(Station r)
+        {
+            double x = SparX(p, s, r), lift = r.ToWing(new(x, 0)).Y; var o = r.Outline();
+            return (Airfoil.Side(o, x, true) - SkinOver(p, s, r, true) - s.Height - play / 2 + lift, Airfoil.Side(o, x, false) + SkinOver(p, s, r, false) + s.Height + play / 2 + lift);
+        }
+        var e = Edge(a.At); var f = Edge(b.At); double x0 = a.Thick * k / 2 + play / 2, x1 = run - b.Thick * k / 2 - play / 2; if (x1 - x0 < 3) return null;
+        P On(double x, bool top) { double t = x / run; return new(x, top ? e.Top + (f.Top - e.Top) * t : e.Low + (f.Low - e.Low) * t); }
+        if (Math.Min(On(x0, true).Y - On(x0, false).Y, On(x1, true).Y - On(x1, false).Y) < 2) return null;
+        P[] o4 = new[] { On(x0, false), On(x1, false), On(x1, true), On(x0, true) }.Select(q => new P(q.Y, -q.X)).ToArray();
+        return new(name, o4, [], Label(name, o4, []), s.ShearWeb, 2);
+    }
+
+    /// <summary>The slot clearances on a fit test, mm.</summary>
+    public static readonly double[] FitSteps = [.. Enumerable.Range(0, 10).Select(i => Math.Round(-0.15 + 0.05 * i, 2))];
+
+    /// <summary>A comb for each size of spar in the project, with the same slot cut at ten clearances. The numbers are hundredths of a millimetre.</summary>
+    public static List<Part> FitTest(Project p)
+    {
+        var r = new List<Part>(); double thick = p.Structure.RibThickness;
+        foreach (var (w, h, tube) in p.Structure.Spars.Where(s => s.Kind is not (SparKind.FullHeight or SparKind.BoxHole)).Select(s => (s.Width, s.Kind is SparKind.Tube or SparKind.SlottedWeb ? 10 : s.Height, s.Kind == SparKind.Tube)).Distinct())
+        {
+            double pitch = Math.Max(w + 6, 13), deep = tube ? w : h, tall = deep + (tube ? 20 : 14); var cuts = new List<P[]>(); var marks = new List<P[]>();
+            for (int i = 0; i < FitSteps.Length; i++)
+            {
+                double x = pitch * (i + 0.5) + 2, c = FitSteps[i]; var text = $"{Math.Round(c * 100):0}";
+                cuts.Add(tube ? Geo.Circle(new(x, tall - 5 - w / 2), (w + c) / 2) : Geo.Rect(x - (w + c) / 2, tall - deep - c / 2, x + (w + c) / 2, tall + 5)); marks.AddRange(Stroke.Lines(text, new(x - text.Length * 1.4, 4), 3.5));
+            }
+            var piece = Geo.Pieces(Geo.Subtract([Geo.Rect(0, 0, pitch * FitSteps.Length + 4, tall)], cuts)).MaxBy(q => Geo.Area(q.Outer)); r.Add(new($"FIT{r.Count + 1}", piece.Outer, piece.Holes, marks, thick));
+        }
+        return r;
+    }
+
+    /// <summary>Template for the slant of a core's end where two panels meet at an angle, degrees from square.</summary>
+    public static Part BevelGauge(double deg, string name)
+    {
+        double lean = Math.Tan(deg * Math.PI / 180) * 80; P[] o = [new(0, 0), new(100 + Math.Max(0, lean), 0), new(100 + Math.Max(0, -lean), 80), new(0, 80)]; return new(name, o, [], Stroke.Lines(name, new(8, 34), 6), 2);
     }
 
     /// <summary>Negative of the nose, for sanding the leading edge to shape.</summary>
@@ -305,7 +373,7 @@ public static class PartMaker
     }
 
     /// <summary>Mass of the cut parts for the whole wing, grams.</summary>
-    public static double MassG(IEnumerable<Part> parts, double density) => parts.Sum(q => q.Area * q.Thickness * q.Quantity) * density * 1e-6;
+    public static double MassG(IEnumerable<Part> parts, double density) => parts.Sum(q => q.Area * q.Thickness * q.Quantity * (q.Density > 0 ? q.Density : density)) * 1e-6;
 }
 
 /// <summary>Single-line letters for engraving. Each letter is drawn on a 3 x 6 grid; "|" lifts the pen.</summary>
