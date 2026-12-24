@@ -341,6 +341,26 @@ public class CamTests
     }
 
     [Fact]
+    public void Laser_power_is_a_share_of_the_controllers_maximum()
+    {
+        RouterJob Job(double max, double power = 800) { var (sheet, p) = Sheet(CutterKind.Laser, 2); (p.Router.MaxS, p.Router.Power) = (max, power); var j = RouterCam.Generate(p.Router, sheet, 2, "t"); Assert.True(j.Check.Ok, string.Join("|", j.Check.Errors)); return j; }
+        string[] S(RouterJob j) => [.. j.GCode.Split('\n').Where(l => l.StartsWith("M3 ")).Distinct().Order()];
+        Assert.Equal(["M3 S150", "M3 S800"], S(Job(1000))); Assert.Equal(["M3 S204", "M3 S38.25"], S(Job(255))); Assert.Equal(["M3 S0.15", "M3 S0.8"], S(Job(1))); Assert.Contains("M3 S84.992", S(Job(255, 333.3))); // rounded up in the file, and still seen as a cut
+        var old = System.Text.Json.Nodes.JsonNode.Parse(Project.New().ToJson())!; Assert.True(old["Router"]!.AsObject().Remove("MaxS")); Assert.Equal(1000, Project.FromJson(old.ToJsonString()).Router.MaxS); // saved before there was a maximum: same S numbers
+        Assert.Contains(Job(1000, 8000).Check.Warnings, w => w.Contains("above 100 %")); Assert.Contains("M3 S8000", S(Job(1000, 8000)));
+        var (one, q) = Sheet(CutterKind.Router, 2); q.Router.MaxS = 255; Assert.Contains($"M3 S{q.Router.Power:0}\n", RouterCam.Generate(q.Router, one, 2, "t").GCode); // a spindle speed is never scaled
+    }
+
+    [Fact]
+    public void Strong_engraving_is_warned_about()
+    {
+        bool Warns(Action<Router> f, CutterKind k = CutterKind.Laser) { var (sheet, p) = Sheet(k, 2); f(p.Router); return RouterCam.Generate(p.Router, sheet, 2, "t").Check.Warnings.Any(w => w.StartsWith("Engraving is too strong")); }
+        Assert.False(Warns(_ => { })); Assert.True(Warns(m => m.EngraveFeed = 400)); // the same power, but slower
+        Assert.False(Warns(m => m.EngravePower = 600)); Assert.True(Warns(m => m.EngravePower = 700)); Assert.False(Warns(m => (m.EngravePower, m.Passes) = (700, 2))); // two passes to cut: one is not that deep
+        Assert.False(Warns(m => m.EngraveFeed = 10, CutterKind.Router));
+    }
+
+    [Fact]
     public void Xy_feed_follows_the_axis_letters()
     {
         Assert.Equal(5, GCode.FeedLength("UVXY", 10, 0, 5, 0, 0, FeedMode.XyDistance), 1e-9); Assert.Equal(10, GCode.FeedLength("XYUV", 10, 0, 5, 0, 0, FeedMode.XyDistance), 1e-9); Assert.Equal(5, GCode.FeedLength("XYUV", 0, 0, 5, 0, 0, FeedMode.XyDistance), 1e-9);

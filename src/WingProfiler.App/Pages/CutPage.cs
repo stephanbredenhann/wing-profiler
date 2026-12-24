@@ -37,8 +37,8 @@ public sealed class CutPage : IPage
             box.Children.Add(Ui.Group("Parts to cut", Ui.Choice("Cut", () => _which, v => { _which = v; Refresh(); }, [(0, "Whole wing"), (1, "One wing half"), (2, "Ribs only"), (3, "Gauges only"), (4, "My own numbers")]), _own.Free()));
             box.Children.Add(Ui.Group("Machine", [Ui.Choice("Cutter", () => m.Kind, v => Switch(m, v), [(CutterKind.Laser, "Laser"), (CutterKind.Router, "Router")], null, true),
                 Ui.Number(laser ? "Slit width (kerf)" : "Tool diameter", () => m.Tool, v => m.Tool = v, Unit.SmallMm, 0.01, 20, laser ? 0.01 : 0.1, "The path is moved outwards by half of this, so parts come out the right size."), Ui.Number("Cutting speed", () => m.Feed, v => m.Feed = v, Unit.Feed, 1, 30000, 50),
-                Ui.Number(laser ? "Cutting power, S" : "Spindle speed, S", () => m.Power, v => m.Power = v, Unit.None, 0, 60000, 10),
-                .. laser ? new[] { Ui.Number("Passes", () => m.Passes, v => m.Passes = (int)Math.Round(v), Unit.None, 1, 20, 1), Ui.Number("Engraving power, S", () => m.EngravePower, v => m.EngravePower = v, Unit.None, 0, 60000, 10), Ui.Number("Engraving speed", () => m.EngraveFeed, v => m.EngraveFeed = v, Unit.Feed, 1, 60000, 100) }
+                laser ? Ui.Number("Cutting power", () => m.Power / 10, v => m.Power = v * 10, Unit.Percent, 0, 100, 1) : Ui.Number("Spindle speed, S", () => m.Power, v => m.Power = v, Unit.None, 0, 60000, 10),
+                .. laser ? new[] { Ui.Number("Passes", () => m.Passes, v => m.Passes = (int)Math.Round(v), Unit.None, 1, 20, 1), Ui.Number("Engraving power", () => m.EngravePower / 10, v => m.EngravePower = v * 10, Unit.Percent, 0, 100, 1), Ui.Number("Engraving speed", () => m.EngraveFeed, v => m.EngraveFeed = v, Unit.Feed, 1, 60000, 100), Ui.Number("Maximum S", () => m.MaxS, v => m.MaxS = v, Unit.None, 1, 100000, 5) }
                     : [Ui.Number("Plunge speed", () => m.Plunge, v => m.Plunge = v, Unit.Feed, 1, 10000, 10), Ui.Number("Depth per pass", () => m.PassDepth, v => m.PassDepth = v, Unit.SmallMm, 0.05, 50, 0.5), Ui.Number("Cut below sheet", () => m.Overcut, v => m.Overcut = v, Unit.SmallMm, 0, 5, 0.1), Ui.Number("Safe height", () => m.SafeZ, v => m.SafeZ = v, Unit.SmallMm, 0.5, 200, 1), Ui.Number("Holding tabs", () => m.HoldTabs, v => m.HoldTabs = (int)Math.Round(v), Unit.None, 0, 20, 1), Ui.Number("Tab width", () => m.HoldTabWidth, v => m.HoldTabWidth = v, Unit.SmallMm, 0.5, 50, 0.5), Ui.Number("Tab height", () => m.HoldTabHeight, v => m.HoldTabHeight = v, Unit.SmallMm, 0.1, 20, 0.1), Ui.Toggle("Clear inside corners", () => m.Dogbones, v => m.Dogbones = v, "Takes a small extra bite into slot corners so square spars seat fully.")],
                 Ui.Number("Bed width", () => m.BedW, v => m.BedW = v, Unit.Mm, 10, 1e4, 10), Ui.Number("Bed depth", () => m.BedH, v => m.BedH = v, Unit.Mm, 10, 1e4, 10)]));
             box.Children.Add(Ui.Group("Sheet", Ui.Number("Length, with the grain", () => m.SheetW, v => m.SheetW = v, Unit.Mm, 20, 1e4, 10), Ui.Number("Width", () => m.SheetH, v => m.SheetH = v, Unit.Mm, 10, 1e4, 5, "Width of the sheet, across the grain."), Ui.Number("Between parts", () => m.Gap, v => m.Gap = v, Unit.SmallMm, 0.2, 50, 0.5), Ui.Number("Edge margin", () => m.Margin, v => m.Margin = v, Unit.SmallMm, 0, 100, 1)));
@@ -65,7 +65,7 @@ public sealed class CutPage : IPage
         Refresh();
         IEnumerable<Control> Stored<T>(string label, string group, Func<T> now, Action<T> use)
         {
-            var mine = Doc.Settings.Presets.Where(q => q.Group == group).ToList(); int At() { var v = Preset.Of(group, "", now()).Values; return mine.FindIndex(q => System.Text.Json.Nodes.JsonNode.DeepEquals(q.Values, v)); }
+            var mine = Doc.Settings.Presets.Where(q => q.Group == group).ToList(); int At() { var v = now(); return mine.FindIndex(q => q.Fits(v)); }
             var row = Ui.Choice(label, At, v => { if (v >= 0) try { use(mine[v].On(now())); } catch (System.Text.Json.JsonException e) { Files.Report("That preset is damaged: " + e.Message); } }, [(-1, mine.Count == 0 ? "None saved" : "Changed"), .. mine.Select((q, i) => (i, q.Name))], rebuild: true);
             var pick = (ComboBox)((Grid)row).Children[1]; _sync += () => pick.SelectedIndex = At() + 1;
             async void Keep()
@@ -204,7 +204,7 @@ public sealed class CutPage : IPage
         bool laser = m.Kind == CutterKind.Laser;
         foreach (var q in j.Job.Moves)
         {
-            if (t > until) break; t += q.Seconds; int k = q.Rapid || (laser && !q.On) ? 0 : (laser ? q.Power < m.Power : q.Z1 >= -0.31) ? 1 : 2; if (k == 0 && _time.Value >= 1) { Flush(); kind = -1; head = q.A1; continue; }
+            if (t > until) break; t += q.Seconds; int k = q.Rapid || (laser && !q.On) ? 0 : (laser ? q.Power < m.S(m.Power) : q.Z1 >= -0.31) ? 1 : 2; if (k == 0 && _time.Value >= 1) { Flush(); kind = -1; head = q.A1; continue; }
             if (k != kind) { Flush(); kind = k; run.Add(q.A0); }
             head = q.A1; run.Add(head);
         }

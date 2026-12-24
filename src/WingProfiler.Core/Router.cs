@@ -11,9 +11,14 @@ public sealed class Router
     /// <summary>Tool diameter, or the width of the slit a laser burns, mm.</summary>
     public double Tool { get; set; } = 0.15;
     public double Feed { get; set; } = 600;
+    /// <summary>Spindle speed in rpm, or laser power in thousandths of full power like the engraving power.</summary>
     public double Power { get; set; } = 800;
     public double EngraveFeed { get; set; } = 2000;
     public double EngravePower { get; set; } = 150;
+    /// <summary>The S number at which the controller gives full laser power: $30 on grbl.</summary>
+    public double MaxS { get; set; } = 1000;
+    /// <summary>The S number written to the file, rounded as the file rounds it.</summary>
+    public double S(double power) => Kind == CutterKind.Laser ? Math.Round(power * MaxS / 1000, 3, MidpointRounding.AwayFromZero) : power;
     public int Passes { get; set; } = 1;
     public double Plunge { get; set; } = 200;
     public double SafeZ { get; set; } = 5;
@@ -46,8 +51,13 @@ public static class RouterCam
         string N(double v) => GCode.N(v);
         if (!(m.Tool > 0) || !(m.Feed > 0) || !(m.EngraveFeed > 0)) chk.Errors.Add("Tool size and feed rates must be above zero.");
         if (!laser && (!(m.Plunge > 0) || !(m.PassDepth > 0) || !(m.SafeZ > 0))) chk.Errors.Add("Plunge feed, pass depth and safe height must be above zero.");
-        if (!(m.Power > 0)) chk.Errors.Add(laser ? "Cutting power must be above zero." : "Spindle speed must be above zero. If you switch the spindle by hand, enter the speed you set.");
-        if (laser && m.Power <= m.EngravePower && sheet.Any(q => q.Part.Engrave.Count > 0)) chk.Errors.Add("Engraving power must be lower than cutting power, or the part numbers would be cut right through.");
+        if (laser && !(m.MaxS > 0)) chk.Errors.Add("Maximum S must be above zero.");
+        if (laser && m.Power > 1000) chk.Warnings.Add("Cutting power is above 100 %. Set Maximum S to the full scale of your controller, then set the power again.");
+        if (!(m.S(m.Power) > 0)) chk.Errors.Add(laser ? "Cutting power must be above zero." : "Spindle speed must be above zero. If you switch the spindle by hand, enter the speed you set.");
+        if (laser && m.S(m.Power) <= m.S(m.EngravePower) && sheet.Any(q => q.Part.Engrave.Count > 0)) chk.Errors.Add("Engraving power must be lower than cutting power, or the part numbers would be cut right through.");
+        // shortcut: burn depth taken as proportional to power / speed, replace with a measured engraving test if labels still come out too deep
+        double deep = m.EngravePower / m.EngraveFeed / (m.Power / m.Feed * Math.Max(1, m.Passes));
+        if (laser && deep > 0.25 && sheet.Any(q => q.Part.Engrave.Count > 0)) chk.Warnings.Add($"Engraving is too strong: each label line gets about {deep * 100:0} % of the energy of a full cut, so it may weaken the part or go through. Lower the engraving power or raise the engraving speed.");
         if (!chk.Ok) return new("", [], chk, 0);
 
         L($"(Wing Profiler - {GCode.Safe(title)})");
@@ -63,7 +73,7 @@ public static class RouterCam
         void Engrave(P[] line)
         {
             Go(line[0]);
-            if (laser) { L($"M3 S{N(m.EngravePower)}"); Draw(line[1..], m.EngraveFeed); L("M5"); }
+            if (laser) { L($"M3 S{N(m.S(m.EngravePower))}"); Draw(line[1..], m.EngraveFeed); L("M5"); }
             else { L($"G1 Z-0.3 F{N(m.Plunge)}"); Draw(line[1..], m.Feed); L($"G0 Z{N(m.SafeZ)}"); }
         }
 
@@ -79,7 +89,7 @@ public static class RouterCam
             Go(entry);
             if (laser)
             {
-                L($"M3 S{N(m.Power)}");
+                L($"M3 S{N(m.S(m.Power))}");
                 for (int i = 0; i < Math.Max(1, m.Passes); i++) Draw(loop, m.Feed);
                 L("M5"); return;
             }
@@ -177,7 +187,7 @@ public static class RouterCam
     internal static void Verify(Router m, IReadOnlyList<Placed> sheet, double thickness, List<GMove> moves, List<P[]> allowed, Check chk)
     {
         bool laser = m.Kind == CutterKind.Laser; double r = m.Tool / 2;
-        var cuts = moves.Where(q => !q.Rapid && (laser ? q.On && q.Power >= m.Power - 1e-9 : Math.Max(q.Z0, q.Z1) < -0.31)).ToList();
+        var cuts = moves.Where(q => !q.Rapid && (laser ? q.On && q.Power >= m.S(m.Power) - 1e-9 : Math.Max(q.Z0, q.Z1) < -0.31)).ToList();
         if (moves.Any(q => q.Rapid && (laser ? q.On : Math.Min(q.Z0, q.Z1) < 0 && ((q.A1 - q.A0).Length > 0 || q.Z1 < q.Z0)))) chk.Errors.Add("The file has a fast move with the tool in the material.");
         var box = Geo.Bounds(moves.SelectMany(q => new[] { q.A0, q.A1 }));
         if (box.X0 < -r - 0.01 || box.Y0 < -r - 0.01 || box.X1 > m.BedW + 0.01 || box.Y1 > m.BedH + 0.01) chk.Errors.Add($"The path needs {box.X1:0} x {box.Y1:0} mm. The machine has {m.BedW:0} x {m.BedH:0} mm.");

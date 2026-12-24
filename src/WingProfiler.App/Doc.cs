@@ -11,7 +11,7 @@ public sealed record Preset(string Group, string Name, JsonObject Values)
     /// <summary>Which settings belong to each kind of preset. A material for the laser is no use on the router, so those are kept apart.</summary>
     static readonly Dictionary<string, string[]> Keys = new()
     {
-        ["Cutter"] = ["Kind", "BedW", "BedH", "SafeZ", "Header", "Footer"], ["Wire cutter"] = ["Towers", "TravelX", "TravelY", "Axes", "FeedMode", "TravelFeed", "MaxFeed", "Header", "Footer"],
+        ["Cutter"] = ["Kind", "MaxS", "BedW", "BedH", "SafeZ", "Header", "Footer"], ["Wire cutter"] = ["Towers", "TravelX", "TravelY", "Axes", "FeedMode", "TravelFeed", "MaxFeed", "Header", "Footer"],
         ["Laser"] = ["Tool", "Feed", "Power", "Passes", "EngraveFeed", "EngravePower", "SheetW", "SheetH", "Gap", "Margin"],
         ["Router"] = ["Tool", "Feed", "Power", "Plunge", "PassDepth", "Overcut", "HoldTabs", "HoldTabWidth", "HoldTabHeight", "Dogbones", "SheetW", "SheetH", "Gap", "Margin"],
         ["Foam"] = ["Feed", "Kerf", "KerfFeed", "KerfPower", "Heat", "WarmUp", "BlockThickness"],
@@ -20,6 +20,8 @@ public sealed record Preset(string Group, string Name, JsonObject Values)
     {
         var all = JsonSerializer.SerializeToNode(from)!.AsObject(); return new(group, name, new(Keys[group].Select(k => KeyValuePair.Create(k, all[k]?.DeepClone()))));
     }
+    /// <summary>Whether these settings are the preset's. A setting that is newer than the preset does not count.</summary>
+    public bool Fits<T>(T now) { var all = JsonSerializer.SerializeToNode(now)!.AsObject(); return Values.All(q => JsonNode.DeepEquals(q.Value, all[q.Key])); }
     /// <summary>The settings with this preset's values put in. Throws JsonException if the stored values make no sense.</summary>
     public T On<T>(T to)
     {
