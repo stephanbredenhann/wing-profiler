@@ -29,7 +29,7 @@ Rest the pointer on any control or result to see what it means.
 
 ![Balance and neutral point of a trainer](docs/simulate.png)
 
-**Cut.** One button saves the G-code of every sheet, or of every foam core for both wing halves, and tells you if anything had to be left out. Cut the whole wing, one half, or just the two ribs you broke. Machines and materials are kept as presets.
+**Cut.** One button saves the G-code of every sheet, or of every foam core for both wing halves, and tells you if anything had to be left out. Cut the whole wing, one half, or just the two ribs you broke. Machines and materials are kept as presets. Pick your controller next to the save button: grbl (with FluidNC and grblHAL), LinuxCNC, Mach3 or Marlin.
 
 | For | Files |
 | --- | --- |

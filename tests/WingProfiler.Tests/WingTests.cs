@@ -352,6 +352,24 @@ public class CamTests
     }
 
     [Fact]
+    public void Each_controller_gets_its_own_words()
+    {
+        var (sheet, p) = Sheet(CutterKind.Router, 2); p.HotWire.Heat = 500; p.HotWire.FeedMode = FeedMode.XyDistance; p.Router.Header = p.HotWire.Header = "; Fr\u00e4ser";
+        foreach (var c in Enum.GetValues<Controller>())
+        {
+            p.Router.Controller = p.HotWire.Controller = c; var flat = RouterCam.Generate(p.Router, sheet, 2, "t"); var core = HotWireCam.Generate(p, 0, false); var test = HotWireCam.Coupon(p.HotWire); bool marlin = c == Controller.Marlin;
+            foreach (var (code, chk, wait) in new[] { (flat.GCode, flat.Check, 2), (core.GCode, core.Check, 5), (test.GCode, test.Check, 5) })
+            {
+                Assert.True(chk.Ok, string.Join("|", chk.Errors)); Assert.All(code, q => Assert.True(q is '\n' or >= ' ' and <= '~')); var lines = code.TrimEnd().Split('\n');
+                Assert.Contains($"G4 P{(marlin ? wait * 1000 : wait)}", lines); Assert.Equal(!marlin, lines[^1] == "M2"); Assert.Equal(!marlin, lines.Contains("G94")); Assert.Equal(marlin ? ';' : '(', lines[0][0]); Assert.Equal(c == Controller.LinuxCnc, lines.Contains("G64 P0.05"));
+                Assert.Equal(c == Controller.Mach3, chk.Warnings.Any(w => w.Contains("milliseconds")));
+            }
+            Assert.Equal(marlin, flat.Check.Warnings.Any(w => w.Contains("0 to 255")));
+        }
+        p.HotWire.FeedMode = FeedMode.InverseTime; Assert.Contains(HotWireCam.Generate(p, 0, false).Check.Errors, e => e.Contains("no G93")); Assert.False(HotWireCam.Coupon(p.HotWire).Check.Ok);
+    }
+
+    [Fact]
     public void Strong_engraving_is_warned_about()
     {
         bool Warns(Action<Router> f, CutterKind k = CutterKind.Laser) { var (sheet, p) = Sheet(k, 2); f(p.Router); return RouterCam.Generate(p.Router, sheet, 2, "t").Check.Warnings.Any(w => w.StartsWith("Engraving is too strong")); }

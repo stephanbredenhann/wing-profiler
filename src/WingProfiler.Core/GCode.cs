@@ -3,6 +3,9 @@ using System.Text;
 
 namespace WingProfiler.Core;
 
+/// <summary>The program that runs the machine. Grbl stands for FluidNC and grblHAL too.</summary>
+public enum Controller { Grbl, LinuxCnc, Mach3, Marlin }
+
 /// <summary>One move read back from a file. A = first axis pair (or X, Y), B = second pair on a hot-wire machine.</summary>
 public sealed record GMove(int Line, bool Rapid, P A0, P A1, P B0, P B1, double Z0, double Z1, bool On, double Power, double Seconds);
 
@@ -89,7 +92,29 @@ public static class GCode
     /// <summary>Comment text that no controller can mistake for code.</summary>
     public static string Safe(string s) => new(s.Select(c => char.IsAsciiLetterOrDigit(c) || c is ' ' or '.' or '-' or '_' ? c : ' ').ToArray());
 
-    internal static void Custom(StringBuilder b, string lines) { foreach (var l in lines.Split('\n')) if (l.Trim() is { Length: > 0 } t) b.Append(t).Append('\n'); }
+    /// <summary>The user's own lines, with a space for anything that is not plain ASCII.</summary>
+    internal static void Custom(StringBuilder b, string lines) { foreach (var l in lines.Split('\n')) if (l.Trim() is { Length: > 0 } t) b.Append([.. t.Select(c => c is >= ' ' and <= '~' ? c : ' ')]).Append('\n'); }
+
+    public static string Extension(Controller c) => c switch { Controller.LinuxCnc => "ngc", Controller.Mach3 => "tap", Controller.Marlin => "gcode", _ => "nc" };
+
+    /// <summary>Marlin reads brackets as a command unless it was built to skip them.</summary>
+    internal static string Comment(Controller c, string s) => c == Controller.Marlin ? "; " + s : $"({s})";
+
+    internal static void Start(StringBuilder b, Controller c)
+    {
+        b.Append("G21\nG90\n"); if (c != Controller.Marlin) b.Append("G94\n");
+        if (c == Controller.LinuxCnc) b.Append("G64 P0.05\n"); // without a limit it may round corners by any amount
+    }
+
+    /// <summary>A pause. Marlin counts P in milliseconds, the others in seconds.</summary>
+    internal static void Dwell(StringBuilder b, Controller c, double seconds, Check chk)
+    {
+        b.Append($"G4 P{N(c == Controller.Marlin ? seconds * 1000 : seconds)}\n");
+        if (c == Controller.Mach3 && seconds > 0) chk.Warnings.Add($"The file waits {N(seconds)} s for the tool to get ready. Set the G04 dwell in Mach3's general settings to seconds, not milliseconds, or it hardly waits at all.");
+    }
+
+    /// <summary>Marlin has no command for the end of a program.</summary>
+    internal static void End(StringBuilder b, Controller c) { if (c != Controller.Marlin) b.Append("M2\n"); }
 }
 
 /// <summary>Errors stop an export. Warnings and notes do not.</summary>

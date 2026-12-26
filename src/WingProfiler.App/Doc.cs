@@ -11,7 +11,7 @@ public sealed record Preset(string Group, string Name, JsonObject Values)
     /// <summary>Which settings belong to each kind of preset. A material for the laser is no use on the router, so those are kept apart.</summary>
     static readonly Dictionary<string, string[]> Keys = new()
     {
-        ["Cutter"] = ["Kind", "MaxS", "BedW", "BedH", "SafeZ", "Header", "Footer"], ["Wire cutter"] = ["Towers", "TravelX", "TravelY", "Axes", "FeedMode", "TravelFeed", "MaxFeed", "Header", "Footer"],
+        ["Cutter"] = ["Kind", "Controller", "MaxS", "BedW", "BedH", "SafeZ", "Header", "Footer"], ["Wire cutter"] = ["Towers", "TravelX", "TravelY", "Controller", "Axes", "FeedMode", "TravelFeed", "MaxFeed", "Header", "Footer"],
         ["Laser"] = ["Tool", "Feed", "Power", "Passes", "EngraveFeed", "EngravePower", "SheetW", "SheetH", "Gap", "Margin"],
         ["Router"] = ["Tool", "Feed", "Power", "Plunge", "PassDepth", "Overcut", "HoldTabs", "HoldTabWidth", "HoldTabHeight", "Dogbones", "SheetW", "SheetH", "Gap", "Margin"],
         ["Foam"] = ["Feed", "Kerf", "KerfFeed", "KerfPower", "Heat", "WarmUp", "BlockThickness"],

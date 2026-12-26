@@ -125,6 +125,8 @@ public class UiTests : IClassFixture<UiTests.Screen>
                 var files = Directory.GetFiles(dir).Select(Path.GetFileName).Order().ToList(); Assert.Contains(files, f => f!.EndsWith("3 mm plywood.nc")); Assert.Contains(files, f => f!.EndsWith("1.5 mm.nc")); Assert.Contains(files, f => f!.EndsWith(" 2 mm.nc")); Assert.Equal(files.Count, files.Select(f => f!.Split(' ')[^3]).Count());
                 Assert.All(Directory.GetFiles(dir), f => { var m = GCode.Read(File.ReadAllText(f), "XYZ", FeedMode.XyDistance); Assert.True(m.Count > 20); Assert.EndsWith("M2", File.ReadAllText(f).TrimEnd()); });
 
+                foreach (var f in Directory.GetFiles(dir)) File.Delete(f); Pick(w, "Controller", 3); await Settle(); await Shot(w, "7-controller"); Press(w, "Save all G-code"); await Settle(); Assert.Equal(files.Count, Directory.GetFiles(dir).Length); Assert.All(Directory.GetFiles(dir), f => { Assert.EndsWith(".gcode", f); Assert.StartsWith(";", File.ReadAllText(f)); }); Pick(w, "Controller", 0); await Settle();
+
                 // Parts that do not fit are named first, and nothing is written until that is accepted.
                 foreach (var f in Directory.GetFiles(dir)) File.Delete(f); Doc.Project.Router.SheetH = 60; Doc.Commit(true); await Settle(); Press(w, "Save all G-code"); await Settle(); var ask = w.OwnedWindows.Single(); Assert.Empty(Directory.GetFiles(dir));
                 Assert.Contains(ask.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.Contains("B1 x2") == true); await Shot(w, "7-missing"); Press(ask, "Save the other"); await Settle(); Assert.NotEmpty(Directory.GetFiles(dir)); Assert.Empty(w.OwnedWindows);

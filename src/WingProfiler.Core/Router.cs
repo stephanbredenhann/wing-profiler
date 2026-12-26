@@ -8,6 +8,7 @@ public enum CutterKind { Laser, Router }
 public sealed class Router
 {
     public CutterKind Kind { get; set; } = CutterKind.Laser;
+    public Controller Controller { get; set; }
     /// <summary>Tool diameter, or the width of the slit a laser burns, mm.</summary>
     public double Tool { get; set; } = 0.15;
     public double Feed { get; set; } = 600;
@@ -55,16 +56,18 @@ public static class RouterCam
         if (laser && m.Power > 1000) chk.Warnings.Add("Cutting power is above 100 %. Set Maximum S to the full scale of your controller, then set the power again.");
         if (!(m.S(m.Power) > 0)) chk.Errors.Add(laser ? "Cutting power must be above zero." : "Spindle speed must be above zero. If you switch the spindle by hand, enter the speed you set.");
         if (laser && m.S(m.Power) <= m.S(m.EngravePower) && sheet.Any(q => q.Part.Engrave.Count > 0)) chk.Errors.Add("Engraving power must be lower than cutting power, or the part numbers would be cut right through.");
+        if (m.Controller == Controller.Marlin && (laser ? m.MaxS : m.Power) > 255) chk.Warnings.Add($"Marlin normally takes S from 0 to 255, and anything higher is full power. {(laser ? "Set Maximum S to 255" : "Set the spindle speed on that scale")}, unless your Marlin was built for another range.");
         // shortcut: burn depth taken as proportional to power / speed, replace with a measured engraving test if labels still come out too deep
         double deep = m.EngravePower / m.EngraveFeed / (m.Power / m.Feed * Math.Max(1, m.Passes));
         if (laser && deep > 0.25 && sheet.Any(q => q.Part.Engrave.Count > 0)) chk.Warnings.Add($"Engraving is too strong: each label line gets about {deep * 100:0} % of the energy of a full cut, so it may weaken the part or go through. Lower the engraving power or raise the engraving speed.");
         if (!chk.Ok) return new("", [], chk, 0);
 
-        L($"(Wing Profiler - {GCode.Safe(title)})");
-        L($"({(laser ? "Laser" : "Router")}, tool {N(m.Tool)} mm, sheet {N(thickness)} mm, origin at the lower left corner{(laser ? "" : ", Z0 on top of the sheet")})");
-        L("(Units: mm and mm/min)");
-        L("G21"); L("G90"); L("G94"); L("M5"); GCode.Custom(b, m.Header);
-        if (!laser) { L($"G0 Z{N(m.SafeZ)}"); L($"M3 S{N(m.Power)}"); L("G4 P2"); }
+        void Say(string s) => L(GCode.Comment(m.Controller, s));
+        Say($"Wing Profiler - {GCode.Safe(title)}");
+        Say($"{(laser ? "Laser" : "Router")}, tool {N(m.Tool)} mm, sheet {N(thickness)} mm, origin at the lower left corner{(laser ? "" : ", Z0 on top of the sheet")}");
+        Say("Units: mm and mm/min");
+        GCode.Start(b, m.Controller); L("M5"); GCode.Custom(b, m.Header);
+        if (!laser) { L($"G0 Z{N(m.SafeZ)}"); L($"M3 S{N(m.Power)}"); GCode.Dwell(b, m.Controller, 2, chk); }
 
         var here = new P(); var allowed = new List<P[]>(); // dogbones bite into the part on purpose
         void Go(P q) { L($"G0 X{N(q.X)} Y{N(q.Y)}"); here = q; }
@@ -159,7 +162,7 @@ public static class RouterCam
             return [.. res];
         }
 
-        L("M5"); if (!laser) L($"G0 Z{N(m.SafeZ)}"); L("G0 X0 Y0"); GCode.Custom(b, m.Footer); L("M2");
+        L("M5"); if (!laser) L($"G0 Z{N(m.SafeZ)}"); L("G0 X0 Y0"); GCode.Custom(b, m.Footer); GCode.End(b, m.Controller);
 
         var code = b.ToString(); List<GMove> moves;
         try { moves = GCode.Read(code, "XY??"); } catch (FormatException e) { chk.Errors.Add(e.Message); return new(code, [], chk, 0); }

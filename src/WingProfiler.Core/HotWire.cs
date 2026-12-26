@@ -41,6 +41,7 @@ public sealed class HotWire
     /// <summary>Wire heat as an S word. 0 = heat is set by hand.</summary>
     public double Heat { get; set; }
     public double WarmUp { get; set; } = 5;
+    public Controller Controller { get; set; }
     public string Axes { get; set; } = "XYUV";
     public FeedMode FeedMode { get; set; } = FeedMode.InverseTime;
     /// <summary>Foam removed for sheeting, mm.</summary>
@@ -135,13 +136,14 @@ public static class HotWireCam
         P Tower(int i, double z) => near[i] + (far[i] - near[i]) * ((z - z0) / (z1 - z0));
         var b = new StringBuilder(); void L(string s) => b.Append(s).Append('\n');
         string N(double v) => GCode.N(v);
-        L($"(Wing Profiler - {GCode.Safe(p.Name)} - panel {panel + 1} {(mirror ? "outboard" : "inboard")} end at the {m.Axes[..2]} tower)");
-        L($"(Block {N(blockL)} x {N(len)} x {N(m.BlockThickness)} mm, trailing edge towards home)");
-        L($"(Block starts {N(m.BlockX)} mm from wire home, {N(m.BlockY)} mm up, {N(m.BlockGap)} mm from the {m.Axes[..2]} tower)");
-        L($"(Kerf {N(kn)} mm near, {N(kf)} mm far. Towers {N(m.Towers)} mm apart)");
-        L($"(Units: mm and {(m.FeedMode == FeedMode.InverseTime ? "1/min, G93" : "mm/min")})");
-        L("G21"); L("G90"); L("G94"); GCode.Custom(b, m.Header);
-        if (m.Heat > 0) { L($"M3 S{N(m.Heat)}"); L($"G4 P{N(m.WarmUp)}"); }
+        void Say(string s) => L(GCode.Comment(m.Controller, s));
+        Say($"Wing Profiler - {GCode.Safe(p.Name)} - panel {panel + 1} {(mirror ? "outboard" : "inboard")} end at the {m.Axes[..2]} tower");
+        Say($"Block {N(blockL)} x {N(len)} x {N(m.BlockThickness)} mm, trailing edge towards home");
+        Say($"Block starts {N(m.BlockX)} mm from wire home, {N(m.BlockY)} mm up, {N(m.BlockGap)} mm from the {m.Axes[..2]} tower");
+        Say($"Kerf {N(kn)} mm near, {N(kf)} mm far. Towers {N(m.Towers)} mm apart");
+        Say($"Units: mm and {(m.FeedMode == FeedMode.InverseTime ? "1/min, G93" : "mm/min")}");
+        GCode.Start(b, m.Controller); GCode.Custom(b, m.Header);
+        if (m.Heat > 0) { L($"M3 S{N(m.Heat)}"); GCode.Dwell(b, m.Controller, m.WarmUp, chk); }
         if (m.FeedMode == FeedMode.InverseTime) L("G93");
         P ta = default, tb = default; double fastest = 0;
         for (int i = 1; i < near.Length; i++)
@@ -157,8 +159,9 @@ public static class HotWireCam
         }
         if (m.FeedMode == FeedMode.InverseTime) L("G94");
         if (m.Heat > 0) L("M5");
-        GCode.Custom(b, m.Footer); L("M2");
+        GCode.Custom(b, m.Footer); GCode.End(b, m.Controller);
 
+        if (NoG93(m)) chk.Errors.Add(NeedsG94);
         if (fastest > m.MaxFeed) chk.Warnings.Add($"A tower would need {fastest:0} mm/min. It is held to {m.MaxFeed:0}, and the wider kerf there is allowed for.");
         // Beyond the small end the profile keeps shrinking; past zero it would come out inside out.
         int nose = Enumerable.Range(0, near.Length).MaxBy(i => near[i].X);
@@ -221,6 +224,9 @@ public static class HotWireCam
         text.Add((new(0, step * 1.5), h.Axes[..2] + " tower", 0, 0)); text.Add((new(h.Towers, step * 1.5), h.Axes[2..] + " tower", 1, 0)); text.Add((new(h.Towers / 2, step * 0.6), "wire home", 0.5, 0));
         return new(lines, text);
     }
+
+    const string NeedsG94 = "Marlin has no G93. Set Feed words to one of the G94 choices.";
+    static bool NoG93(HotWire m) => m.Controller == Controller.Marlin && m.FeedMode == FeedMode.InverseTime;
 
     static bool Axes(HotWire m) => m.Axes.Length == 4 && m.Axes.Distinct().Count() == 4 && m.Axes.All(c => "XYZABCUVW".Contains(c));
 
@@ -420,9 +426,10 @@ public static class HotWireCam
     {
         double top = Math.Min(m.Feed, m.MaxFeed), travel = Math.Min(m.TravelFeed, m.MaxFeed); double[] feeds = [top * 0.5, top, Math.Min(m.MaxFeed, top * 1.6)]; var chk = Check.New();
         if (!Axes(m) || !(top > 0 && travel > 0)) { chk.Errors.Add("Set the axis letters and speeds first."); return ("", feeds, chk); }
-        var b = new StringBuilder("(Wing Profiler - foam kerf test. Block at least 50 mm thick. Measure the strips between cuts 1-2, 3-4 and 5-6)\nG21\nG90\nG94\n");
+        if (NoG93(m)) { chk.Errors.Add(NeedsG94); return ("", feeds, chk); }
+        var b = new StringBuilder(GCode.Comment(m.Controller, "Wing Profiler - foam kerf test. Block at least 50 mm thick. Measure the strips between cuts 1-2, 3-4 and 5-6") + "\n"); GCode.Start(b, m.Controller);
         GCode.Custom(b, m.Header);
-        if (m.Heat > 0) b.Append($"M3 S{GCode.N(m.Heat)}\nG4 P{GCode.N(m.WarmUp)}\n");
+        if (m.Heat > 0) { b.Append($"M3 S{GCode.N(m.Heat)}\n"); GCode.Dwell(b, m.Controller, m.WarmUp, chk); }
         double x0 = Math.Max(0, m.BlockX - 5), x1 = m.BlockX + depth + 5, x = 0, y = 0;
         void To(double nx, double ny, double feed)
         {
@@ -434,7 +441,7 @@ public static class HotWireCam
         for (int i = 0; i < 6; i++) { To(i % 2 == 0 ? x1 : x0, y, feeds[i / 2]); if (i < 5) To(x, y + (i % 2 == 0 ? Pitch : 5), travel); }
         To(0, y, travel); To(0, 0, travel);
         if (m.Heat > 0) b.Append("M5\n");
-        GCode.Custom(b, m.Footer); b.Append("M2\n");
+        GCode.Custom(b, m.Footer); GCode.End(b, m.Controller);
         try { Travel(m, GCode.Read(b.ToString(), m.Axes, m.FeedMode), chk); } catch (FormatException e) { chk.Errors.Add(e.Message); }
         return (b.ToString(), feeds, chk);
     }
