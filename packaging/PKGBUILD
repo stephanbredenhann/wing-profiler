@@ -1,6 +1,6 @@
 # Builds from this checkout: cd packaging && makepkg -si
 pkgname=wing-profiler
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=1
 pkgdesc='Design model aircraft wings and export files for CNC machines'
 arch=('x86_64')

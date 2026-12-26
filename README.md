@@ -53,10 +53,10 @@ Download the file for your system from the [latest release](../../releases/lates
 
 | System | How |
 | --- | --- |
-| Debian 12 or newer | `sudo apt install ./wing-profiler_0.2.0_amd64.deb` |
-| Arch | `sudo pacman -U wing-profiler-0.2.0-1-x86_64.pkg.tar.zst`, or from source: `cd packaging && makepkg -si` |
-| Windows 10 and 11 | Run `wing-profiler-0.2.0-windows-x64.exe`. Nothing to install. It is not signed, so Windows may ask first. |
-| Other Linux | Unpack `wing-profiler-0.2.0-linux-x64.tar.gz` and run `./install.sh` |
+| Debian 12 or newer | `sudo apt install ./wing-profiler_0.3.0_amd64.deb` |
+| Arch | `sudo pacman -U wing-profiler-0.3.0-1-x86_64.pkg.tar.zst`, or from source: `cd packaging && makepkg -si` |
+| Windows 10 and 11 | Run `wing-profiler-0.3.0-windows-x64.exe`. Nothing to install. It is not signed, so Windows may ask first. |
+| Other Linux | Unpack `wing-profiler-0.3.0-linux-x64.tar.gz` and run `./install.sh` |
 
 XFOIL is optional. If it is installed, **Run XFOIL** on the Airfoil page compares it with the built-in prediction.
 
